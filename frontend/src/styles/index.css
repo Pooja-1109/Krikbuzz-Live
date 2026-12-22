@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@theme {
+  /* Core Krikbuzz Palette */
+  --color-cream: #f7f5ef;
+  --color-cream-dark: #eeeae0;
+  --color-white: #ffffff;
+
+  --color-green: #153d32;
+  --color-green-deep: #0d2922;
+  --color-green-soft: #e6efe9;
+
+  --color-lime: #b7e34a;
+  --color-lime-dim: #a0cc35;
+
+  --color-coral: #ff713d;
+  --color-coral-soft: #fff0e9;
+
+  --color-amber: #f2b544;
+  --color-amber-soft: #fdf5e3;
+
+  --color-navy: #192c46;
+
+  /* Neutral Ink & Hairlines */
+  --color-ink: #202620;
+  --color-ink-secondary: #515950;
+  --color-ink-muted: #70786f;
+  --color-rule: #e2ddd2;
+
+  /* Font Families */
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  body {
+    min-height: 100vh;
+    overflow-x: clip;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-green);
+    outline-offset: 2px;
+  }
+}
+
+.font-broadcast {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
