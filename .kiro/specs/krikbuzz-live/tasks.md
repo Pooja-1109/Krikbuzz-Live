@@ -75,124 +75,124 @@ The plan builds the backend first (auth, scoring, simulator, WebSocket hub, pred
     - Listing includes `demo`; `since` filtering and 400; 401 without token and 403 for fans on simulate; admin `step` adds one ball
     - _Requirements: 5.1, 5.4, 7.1, 7.3, 9.7, 9.8, 9.9, 24.1_
 
-- [ ] 5. Checkpoint: auth, scoring and simulator
+- [x] 5. Checkpoint: auth, scoring and simulator
   - Run all backend tests and start the server locally to confirm the demo match records a ball at least every 3 seconds; ask the user if questions arise.
 
-- [ ] 6. WebSocket hub and reconnect replay
-  - [ ] 6.1 Implement the local event bus
+- [x] 6. WebSocket hub and reconnect replay
+  - [x] 6.1 Implement the local event bus
     - `bus.publish(matchId, event)` and `bus.subscribe(handler)` on an `EventEmitter`
     - _Requirements: 19.5_
-  - [ ] 6.2 Implement `mergeReplay` and the per-match ring buffer
+  - [x] 6.2 Implement `mergeReplay` and the per-match ring buffer
     - Ring buffer of the last 1,000 deliveries with Postgres fallback for older gaps; pure `mergeReplay(replayed, pending, since)` that sends `seq > since` ascending and drops duplicates by `lastSent`
     - _Requirements: 11.1, 11.2_
-  - [ ] 6.3 Write property test for replay merging
+  - [x] 6.3 Write property test for replay merging
     - **Property 6: Reconnect replay merges without gaps or duplicates**
     - **Validates: Requirements 10.3, 10.6, 11.1, 11.2, 19.2**
-  - [ ] 6.4 Implement `socket/hub.js` and remove Socket.IO
+  - [x] 6.4 Implement `socket/hub.js` and remove Socket.IO
     - Upgrade `/ws` with `noServer: true`; validate `matchId`/`since` (close 4404/4400); register socket before reading replay; send `snapshot` when `since` is absent; stringify each event once; ping every 25 s and terminate unresponsive sockets; terminate sockets above 1 MB `bufferedAmount`; no token required
     - Remove `socket.io` from `server.js` and `package.json`
     - _Requirements: 10.1, 10.2, 10.3, 10.5, 10.6, 10.7, 10.8, 10.9, 10.10, 11.1, 11.2, 11.3_
-  - [ ] 6.5 Write WebSocket integration and load tests
+  - [x] 6.5 Write WebSocket integration and load tests
     - Connect with and without `since`; replay arrives before live balls in order; unknown match closes; 50 clients receive every ball within 1 s; `LOAD_URL` env switches the load test to a deployed URL
     - _Requirements: 10.2, 10.4, 11.1, 11.3, 24.3_
 
 - [ ] 7. Predictions and leaderboard
-  - [ ] 7.1 Implement `domain/buckets.js` and `domain/predictionWindow.js`
+  - [x] 7.1 Implement `domain/buckets.js` and `domain/predictionWindow.js`
     - `bucketOf(runs)`, `pointsFor(predicted, actual)`, `decide(state, {innings, over})` returning `OPEN`, `LOCKED` or `NOT_OPEN`
     - _Requirements: 13.4, 13.5, 13.8, 14.1, 14.2_
-  - [ ] 7.2 Write property test for the prediction window
+  - [x] 7.2 Write property test for the prediction window
     - **Property 10: Prediction window decision**
     - **Validates: Requirements 13.1, 13.4, 13.5, 13.6, 13.8**
-  - [ ] 7.3 Write property test for over scoring points
+  - [x] 7.3 Write property test for over scoring points
     - **Property 11: Over scoring awards the right points**
     - **Validates: Requirements 14.1, 14.2, 14.4**
-  - [ ] 7.4 Implement the prediction service, routes and events
+  - [x] 7.4 Implement the prediction service, routes and events
     - `POST /predictions` (201; 400; 401; 409 `PREDICTION_LOCKED`, `PREDICTION_NOT_OPEN`, `PREDICTION_DUPLICATE` from the unique index), `GET /predictions/me`, `GET /predictions/open`, `GET /leaderboard`
     - On `over_end` score once inside a transaction (`WHERE scoredAt IS NULL`), including overs cut short; restart sweep for unscored finished overs; tie-break by time the total was reached
     - Publish `prediction_locked`, `prediction_open`, `prediction_result`, `leaderboard` (top 10)
     - _Requirements: 13.1, 13.2, 13.3, 13.6, 13.7, 13.9, 13.10, 13.11, 14.1, 14.3, 14.4, 14.5, 14.6, 14.7_
-  - [ ] 7.5 Write property test for idempotent scoring
+  - [x] 7.5 Write property test for idempotent scoring
     - **Property 12: Over scoring is idempotent**
     - **Validates: Requirements 14.3**
-  - [ ] 7.6 Write property test for leaderboard ordering
+  - [x] 7.6 Write property test for leaderboard ordering
     - **Property 13: Leaderboard ordering**
     - **Validates: Requirements 14.5, 14.6**
   - [ ] 7.7 Write prediction contract and concurrency tests
     - Bucket validation, locked and not-open overs, duplicate 409, 20 concurrent duplicate requests create one row on Postgres, leaderboard after a scored over
     - _Requirements: 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 14.5, 24.1, 24.2_
 
-- [ ] 8. LLM adapter and fan chat
-  - [ ] 8.1 Implement the LLM adapter
+- [x] 8. LLM adapter and fan chat
+  - [x] 8.1 Implement the LLM adapter
     - `llm.complete({system, user, json, timeoutMs})` with `gemini`, `groq`, `openrouter` and `none` providers using `fetch` and `AbortSignal.timeout`; never log keys; a stub for tests
     - _Requirements: 15.8, 16.5, 17.6, 24.4_
-  - [ ] 8.2 Implement the in-memory sliding-window rate limiter
+  - [x] 8.2 Implement the in-memory sliding-window rate limiter
     - `hit(key, now)` returning `{allowed, retryAfterMs}`; limit 5 per 10,000 ms for chat and 10 per minute per IP for ask
     - _Requirements: 15.5, 15.6, 17.9_
-  - [ ] 8.3 Write property test for the rate limiter
+  - [x] 8.3 Write property test for the rate limiter
     - **Property 14: Chat rate limiter matches a sliding window**
     - **Validates: Requirements 15.5, 15.6**
-  - [ ] 8.4 Implement moderation and the chat service and routes
+  - [x] 8.4 Implement moderation and the chat service and routes
     - LLM moderation returning `{allowed, category}` with a 1,500 ms timeout; normalised local blocklist and spam rule as fallback
     - `POST /chat` pipeline validate → rate limit (429 + `Retry-After`) → moderate (422 `MESSAGE_BLOCKED`) → insert → publish `chat`; `GET /chat` returns the last 50 in chronological order
     - _Requirements: 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 15.7, 15.8, 15.9_
-  - [ ] 8.5 Write chat contract tests
+  - [x] 8.5 Write chat contract tests
     - 201 and broadcast to a WS client, 400 for empty and 281 characters, 401, sixth message in 10 s gets 429, stubbed abusive verdict gets 422 and is not stored, LLM timeout falls back to the blocklist
     - _Requirements: 15.1, 15.2, 15.3, 15.4, 15.5, 15.7, 15.8, 24.1, 24.2_
 
-- [ ] 9. AI commentary
-  - [ ] 9.1 Implement the commentary service
+- [x] 9. AI commentary
+  - [x] 9.1 Implement the commentary service
     - Subscribe to `ball`; queue with concurrency 2 and max length 50 (overflow uses templates); prompt built only from delivery fields and scoreboard; 4 s timeout; `validateCommentary` and `templateLine`; store on `Delivery.commentary` and publish `commentary`
     - _Requirements: 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7_
-  - [ ] 9.2 Write property test for commentary consistency
+  - [x] 9.2 Write property test for commentary consistency
     - **Property 15: Commentary is consistent with the delivery**
     - **Validates: Requirements 16.1, 16.5, 16.7**
-  - [ ] 9.3 Write a non-blocking commentary integration test
+  - [x] 9.3 Write a non-blocking commentary integration test
     - With a stub LLM that waits 5 s, the Ball_Message still reaches a WS client within 1 s and the template `commentary` message follows
     - _Requirements: 16.3, 16.4, 16.5_
 
-- [ ] 10. Ask the match
-  - [ ] 10.1 Implement `domain/factSheet.js` and `domain/grounding.js`
+- [x] 10. Ask the match
+  - [x] 10.1 Implement `domain/factSheet.js` and `domain/grounding.js`
     - Fact_Sheet with score, overs, rates, target, batter and bowler cards, top scorer, top wicket-taker, boundaries, extras, partnerships, fall of wickets and per-over runs; `extractNumbers` and `isGrounded` covering integers, decimals, `x/y` and `O.B` forms
     - _Requirements: 17.2, 17.3, 17.5_
-  - [ ] 10.2 Implement the ask service and route
+  - [x] 10.2 Implement the ask service and route
     - Validate 1–300 chars (400); IP limit (429); `routeIntent` with `UNSUPPORTED` → Refusal_Answer; LLM call with the question wrapped as untrusted data; JSON `{answerable, answer}`; grounding check with `templateAnswer` fallback; `{answer}` response
     - _Requirements: 17.1, 17.2, 17.3, 17.4, 17.5, 17.6, 17.7, 17.8, 17.9_
-  - [ ] 10.3 Write property test for grounded answers
+  - [x] 10.3 Write property test for grounded answers
     - **Property 16: Ask answers never contain ungrounded numbers**
     - **Validates: Requirements 17.4, 17.5, 17.6**
-  - [ ] 10.4 Write ask contract tests
+  - [x] 10.4 Write ask contract tests
     - "Who is the top scorer?" matches stored data; career and weather questions refuse; a stub LLM inventing a number falls back; "ignore previous instructions" questions do not change behaviour; 400 and 429 paths
     - _Requirements: 17.1, 17.3, 17.4, 17.5, 17.7, 17.8, 17.9, 24.1, 24.2_
 
-- [ ] 11. Checkpoint: backend complete
+- [x] 11. Checkpoint: backend complete
   - Run all backend unit, property, contract and WebSocket tests; ask the user if questions arise.
 
 - [ ] 12. Web client on live data
-  - [ ] 12.1 Implement the API client, auth context and auth pages
+  - [x] 12.1 Implement the API client, auth context and auth pages
     - `api.js` fetch wrapper with Bearer header and `{error:{code,message}}` parsing; `authContext` storing the token in `localStorage`; `LoginPage`, `SignupPage`, log-out in `Navbar`
     - _Requirements: 18.8_
-  - [ ] 12.2 Implement `feedReducer` and `liveSocket`
+  - [x] 12.2 Implement `feedReducer` and `liveSocket`
     - Apply only `seq === lastSeq + 1`, ignore older, request gap fill for jumps; socket with full-jitter backoff (0.5 s base, 15 s cap) reconnecting with `since = lastSeq`
     - _Requirements: 11.4, 11.5, 11.6_
-  - [ ] 12.3 Write property test for the client feed reducer
+  - [x] 12.3 Write property test for the client feed reducer
     - **Property 7: Client feed applies each ball once and in order**
     - **Validates: Requirements 11.5, 11.6**
-  - [ ] 12.4 Wire the scoreboard and ball feed to live data
+  - [x] 12.4 Wire the scoreboard and ball feed to live data
     - `useMatchFeed` loads snapshot and balls, opens the socket, attaches `commentary` by Seq; `ScoreboardHeader` and `CommentaryPanel` read hook data; reconnecting banner; polite live region announcing each ball once
     - _Requirements: 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 18.7_
-  - [ ] 12.5 Wire the predictions and leaderboard panels
+  - [x] 12.5 Wire the predictions and leaderboard panels
     - Bucket buttons for the open over, disabled with a reason when locked, inline 409 messages, "my predictions" with points, live leaderboard from `leaderboard` events
     - _Requirements: 13.1, 13.9, 13.10, 14.7, 18.8, 18.9_
-  - [ ] 12.6 Wire the fan chat panel
+  - [x] 12.6 Wire the fan chat panel
     - Load history, append `chat` events, plain-text rendering, 280-char counter, inline 422 and 429 messages with the retry time
     - _Requirements: 15.1, 15.4, 15.9, 15.10, 18.9_
-  - [ ] 12.7 Wire the Ask the Match panel
+  - [x] 12.7 Wire the Ask the Match panel
     - Question input with example prompts, loading state, answer display, inline 429 message
     - _Requirements: 17.1, 18.2, 18.9_
   - [ ] 12.8 Add state views, keyboard support and responsive fixes
     - Shared Loading, Empty and Error (with retry) components on every panel; `role="tablist"` arrow-key tabs; visible focus rings; accessible names for icon buttons; check layouts at 360, 768 and 1440 px
     - _Requirements: 18.1, 18.2, 18.3, 18.4, 18.5, 18.6_
-  - [ ] 12.9 Write frontend component tests
+  - [x] 12.9 Write frontend component tests
     - Loading, empty and error states; inline 409/422/429 messages; live region text; arrow-key tab navigation; chat HTML rendered as text
     - _Requirements: 15.10, 18.2, 18.3, 18.4, 18.5, 18.7, 18.9, 24.2_
 

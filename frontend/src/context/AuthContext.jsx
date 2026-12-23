@@ -3,7 +3,7 @@ import { fetchCurrentUser, loginUser, signupUser } from "../services/api.js";
 
 const TOKEN_STORAGE_KEY = "krikbuzz_token";
 
-const AuthContext = createContext(null);
+export const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => {

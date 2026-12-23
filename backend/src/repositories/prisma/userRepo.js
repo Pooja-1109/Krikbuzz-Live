@@ -33,5 +33,10 @@ export function createPrismaUserRepo(prisma) {
     findById(id) {
       return prisma.user.findUnique({ where: { id } });
     },
+
+    findByIds(ids = []) {
+      if (!ids.length) return Promise.resolve([]);
+      return prisma.user.findMany({ where: { id: { in: ids } } });
+    },
   };
 }

@@ -62,5 +62,13 @@ export function createPrismaPredictionRepo(prisma) {
         where: { matchId, scoredAt: { not: null } },
       });
     },
+
+    listUnscoredOvers(matchId) {
+      return prisma.prediction.findMany({
+        where: { matchId, scoredAt: null },
+        select: { cycle: true, innings: true, over: true },
+        distinct: ["cycle", "innings", "over"],
+      });
+    },
   };
 }

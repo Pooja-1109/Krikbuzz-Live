@@ -38,6 +38,10 @@ export function errorHandler(err, _req, res, _next) {
         ? "Invalid JSON request body"
         : err.message || "An unexpected server error occurred";
 
+  if (Number.isInteger(err.retryAfterSeconds) && err.retryAfterSeconds > 0) {
+    res.set("Retry-After", String(err.retryAfterSeconds));
+  }
+
   res.status(statusCode).json({
     error: {
       code,

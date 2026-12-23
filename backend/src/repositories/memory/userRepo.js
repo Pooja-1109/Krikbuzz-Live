@@ -36,5 +36,14 @@ export function createMemoryUserRepo() {
       const user = byId.get(id);
       return user ? { ...user } : null;
     },
+
+    async findByIds(ids = []) {
+      const results = [];
+      for (const id of ids) {
+        const user = byId.get(id);
+        if (user) results.push({ ...user });
+      }
+      return results;
+    },
   };
 }

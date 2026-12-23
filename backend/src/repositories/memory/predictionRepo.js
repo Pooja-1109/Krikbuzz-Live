@@ -76,5 +76,20 @@ export function createMemoryPredictionRepo() {
         .filter((p) => p.matchId === matchId && p.scoredAt !== null)
         .map((p) => ({ ...p }));
     },
+
+    async listUnscoredOvers(matchId) {
+      const seen = new Set();
+      const overs = [];
+      for (const p of rows) {
+        if (p.matchId === matchId && p.scoredAt === null) {
+          const key = `${p.cycle}:${p.innings}:${p.over}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            overs.push({ cycle: p.cycle, innings: p.innings, over: p.over });
+          }
+        }
+      }
+      return overs;
+    },
   };
 }

@@ -2,8 +2,9 @@ import { LogOut, Menu, X } from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
-import { FEATURED_MATCH_ID } from "../services/previewMatches.js";
 import { BrandMark } from "./BrandMark.jsx";
+
+const LIVE_MATCH_PATH = "/matches/demo";
 
 export function Navbar({ apiHealth }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -35,7 +36,7 @@ export function Navbar({ apiHealth }) {
             Home
           </NavLink>
           <NavLink
-            to={`/matches/${FEATURED_MATCH_ID}`}
+            to={LIVE_MATCH_PATH}
             className={({ isActive }) =>
               `text-sm font-semibold transition-colors ${
                 isActive ? "text-green" : "text-ink-secondary hover:text-green"
@@ -131,7 +132,7 @@ export function Navbar({ apiHealth }) {
             Home
           </NavLink>
           <NavLink
-            to={`/matches/${FEATURED_MATCH_ID}`}
+            to={LIVE_MATCH_PATH}
             onClick={() => setMenuOpen(false)}
             className={({ isActive }) =>
               `rounded-md px-3 py-2.5 text-sm font-semibold ${

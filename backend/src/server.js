@@ -4,9 +4,14 @@ import bcrypt from "bcrypt";
 import { createApp } from "./app.js";
 import { env } from "./config/env.js";
 import { disconnectPrisma, getPrismaClient } from "./db/prisma.js";
+import { createEventBus } from "./events/bus.js";
 import { createMemoryRepos, createPrismaRepos } from "./repositories/index.js";
+import { createPredictionService } from "./services/predictionService.js";
+import { createChatService } from "./services/chatService.js";
+import { createCommentaryService } from "./services/commentaryService.js";
+import { createLlmProvider } from "./services/llm/provider.js";
 import { createSimulator } from "./services/simulator.js";
-import { initializeSocket } from "./socket/index.js";
+import { createWsHub } from "./socket/hub.js";
 
 function buildRepos() {
   if (env.DATABASE_URL) {
@@ -59,6 +64,7 @@ async function seedAdminIfConfigured(repos) {
 
 const repos = buildRepos();
 const jwtSecret = resolveJwtSecret();
+const bus = createEventBus();
 
 if (!env.DATABASE_URL) {
   await seedAdminIfConfigured(repos);
@@ -66,6 +72,7 @@ if (!env.DATABASE_URL) {
 
 const simulator = createSimulator({
   repos,
+  bus,
   matchId: "demo",
   teamA: "India",
   teamB: "Australia",
@@ -74,22 +81,44 @@ const simulator = createSimulator({
   autoRestart: true,
 });
 
-await simulator.boot();
-await simulator.start();
+const llm = createLlmProvider({
+  provider: env.LLM_PROVIDER,
+  apiKey: env.LLM_API_KEY,
+  model: env.LLM_MODEL,
+});
+const predictionService = createPredictionService({ repos, simulator, bus });
+const chatService = createChatService({ repos, llm, bus });
+const commentaryService = createCommentaryService({ repos, llm, bus });
+const detachPredictions = predictionService.attachToBus();
+const detachCommentary = commentaryService.attachToBus();
 
 const app = createApp({
   repos,
+  llm,
+  bus,
   simulator,
+  predictionService,
+  chatService,
   authConfig: { jwtSecret },
 });
 const server = http.createServer(app);
-const io = initializeSocket(server);
+const wsHub = createWsHub({
+  server,
+  repos,
+  bus,
+  simulator,
+});
+
+await simulator.boot();
+await predictionService.sweepUnscoredOvers("demo");
+await simulator.start();
 
 server.listen(env.PORT, () => {
   console.log(
     `Krikbuzz Live backend listening on http://localhost:${env.PORT} (${env.NODE_ENV})`
   );
   console.log(`Health endpoint: http://localhost:${env.PORT}/api/health`);
+  console.log(`WebSocket endpoint: ws://localhost:${env.PORT}/ws?matchId=demo`);
   console.log(
     `Demo match simulator running (matchId=demo, overs=${env.DEMO_OVERS}, interval=${env.SIM_INTERVAL_MS}ms)`
   );
@@ -99,7 +128,10 @@ server.listen(env.PORT, () => {
 async function shutdown(signal) {
   console.log(`\nReceived ${signal}. Shutting down gracefully...`);
   simulator.stop();
-  io.close();
+  detachCommentary();
+  detachPredictions();
+  await wsHub.close();
+  bus.close();
   await disconnectPrisma();
   server.close(() => {
     console.log("HTTP server closed.");

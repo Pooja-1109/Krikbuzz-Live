@@ -419,6 +419,7 @@ export function toScoreboardSnapshot(state) {
     ballsRemaining: state.ballsRemaining,
     requiredRunRate: state.requiredRunRate,
     partnership: state.partnership,
+    currentOverDeliveries: state.currentOverDeliveries,
     lastSixBalls: state.lastSixBalls,
     extras: state.extras,
     batters: state.batters,

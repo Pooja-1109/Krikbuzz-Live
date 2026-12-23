@@ -49,3 +49,66 @@ export function loginUser(payload) {
 export function fetchCurrentUser(token, signal) {
   return fetchJson("/api/auth/me", { token, signal });
 }
+
+export function fetchOpenPrediction(matchId, signal) {
+  return fetchJson(`/api/matches/${encodeURIComponent(matchId)}/predictions/open`, {
+    signal,
+  });
+}
+
+export function submitPrediction(matchId, payload, token) {
+  return fetchJson(`/api/matches/${encodeURIComponent(matchId)}/predictions`, {
+    method: "POST",
+    token,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchMyPredictions(matchId, token, signal) {
+  return fetchJson(`/api/matches/${encodeURIComponent(matchId)}/predictions/me`, {
+    token,
+    signal,
+  });
+}
+
+export function fetchLeaderboard(matchId, signal) {
+  return fetchJson(`/api/matches/${encodeURIComponent(matchId)}/leaderboard`, {
+    signal,
+  });
+}
+
+export function fetchMatches(signal) {
+  return fetchJson("/api/matches", { signal });
+}
+
+export function fetchMatchDetail(matchId, signal) {
+  return fetchJson(`/api/matches/${encodeURIComponent(matchId)}`, { signal });
+}
+
+export function fetchMatchBalls(matchId, since = 0, signal) {
+  return fetchJson(
+    `/api/matches/${encodeURIComponent(matchId)}/balls?since=${encodeURIComponent(since)}`,
+    { signal }
+  );
+}
+
+export function fetchChatHistory(matchId, signal) {
+  return fetchJson(`/api/matches/${encodeURIComponent(matchId)}/chat`, {
+    signal,
+  });
+}
+
+export function postChatMessage(matchId, payload, token) {
+  return fetchJson(`/api/matches/${encodeURIComponent(matchId)}/chat`, {
+    method: "POST",
+    token,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function askMatchQuestion(matchId, question) {
+  return fetchJson(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
+    method: "POST",
+    body: JSON.stringify({ question }),
+  });
+}

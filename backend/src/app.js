@@ -5,7 +5,11 @@ import { errorHandler } from "./middleware/errorHandler.js";
 import { notFound } from "./middleware/notFound.js";
 import { requestLogger } from "./middleware/requestLogger.js";
 import apiRoutes from "./routes/index.js";
+import { createAskService } from "./services/askService.js";
 import { createAuthService } from "./services/authService.js";
+import { createChatService } from "./services/chatService.js";
+import { createLlmProvider } from "./services/llm/provider.js";
+import { createPredictionService } from "./services/predictionService.js";
 import { AppError } from "./utils/appError.js";
 
 export function createApp({
@@ -13,15 +17,26 @@ export function createApp({
   llm = null,
   bus = null,
   simulator = null,
+  predictionService = null,
+  chatService = null,
+  askService = null,
   authConfig = {},
 } = {}) {
   const app = express();
 
   app.disable("x-powered-by");
 
+  const resolvedLlm =
+    llm ??
+    createLlmProvider({
+      provider: env.LLM_PROVIDER,
+      apiKey: env.LLM_API_KEY,
+      model: env.LLM_MODEL,
+    });
+
   // Expose injected dependencies so route handlers remain testable without real I/O
   app.locals.repos = repos;
-  app.locals.llm = llm;
+  app.locals.llm = resolvedLlm;
   app.locals.bus = bus;
   app.locals.simulator = simulator;
   app.locals.authService = createAuthService({
@@ -31,6 +46,14 @@ export function createApp({
     adminEmails: authConfig.adminEmails ?? env.adminEmails,
     bcryptRounds: authConfig.bcryptRounds ?? 10,
   });
+  app.locals.predictionService =
+    predictionService ??
+    (repos ? createPredictionService({ repos, simulator, bus }) : null);
+  app.locals.chatService =
+    chatService ??
+    (repos ? createChatService({ repos, llm: resolvedLlm, bus }) : null);
+  app.locals.askService =
+    askService ?? (repos ? createAskService({ repos, llm: resolvedLlm }) : null);
 
   app.use(
     cors({

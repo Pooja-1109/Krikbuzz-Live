@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Express + Socket.IO backend foundation for Krikbuzz Live",
+  "description": "Express + native WebSocket backend for Krikbuzz Live",
   "main": "src/server.js",
   "scripts": {
     "dev": "node --watch src/server.js",
@@ -21,7 +21,6 @@
     "express": "^5.1.0",
     "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.3",
-    "socket.io": "^4.8.1",
     "ws": "^8.23.4",
     "zod": "^3.24.2"
   },

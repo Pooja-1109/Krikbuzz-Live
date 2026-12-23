@@ -1,6 +1,6 @@
 import { CalendarDays, Home, Radio } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
-import { FEATURED_MATCH_ID } from "../services/previewMatches.js";
+const LIVE_MATCH_PATH = "/matches/demo";
 
 export function MobileBottomNav() {
   const { pathname, hash } = useLocation();
@@ -12,7 +12,7 @@ export function MobileBottomNav() {
     { label: "Home", to: "/", icon: Home, active: isHome },
     {
       label: "Centre",
-      to: `/matches/${FEATURED_MATCH_ID}`,
+      to: LIVE_MATCH_PATH,
       icon: Radio,
       active: isMatch,
     },

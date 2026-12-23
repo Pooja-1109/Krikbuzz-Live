@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { EmptyView } from "../StateViews.jsx";
 
 const FILTERS = [
   { key: "all", label: "All" },
@@ -6,19 +7,44 @@ const FILTERS = [
   { key: "wickets", label: "Wickets" },
 ];
 
-function getBadgeClass(type) {
-  if (type === "wicket") return "bg-coral text-white font-bold";
-  if (type === "six") return "bg-lime text-green-deep font-bold";
-  if (type === "four") return "bg-green text-white font-bold";
+function formatBadge(ball) {
+  if (ball.wicket) return "W";
+  if (ball.extras?.type === "wide") return "Wd";
+  if (ball.extras?.type === "noball") return "Nb";
+  if (ball.extras?.type === "bye") return `B${ball.extras.runs}`;
+  if (ball.extras?.type === "legbye") return `Lb${ball.extras.runs}`;
+  return String(ball.runs ?? 0);
+}
+
+function getBadgeClass(ball) {
+  if (ball.wicket) return "bg-coral text-white font-bold";
+  if (ball.runs === 6) return "bg-lime text-green-deep font-bold";
+  if (ball.runs === 4) return "bg-green text-white font-bold";
   return "bg-cream text-ink-secondary font-semibold";
 }
 
-export function CommentaryPanel({ commentary }) {
+function formatHeadline(ball) {
+  if (ball.wicket) {
+    return `${ball.bowler} to ${ball.batter} — OUT (${ball.wicket.kind}, ${ball.wicket.playerOut})`;
+  }
+  if (ball.extras?.type) {
+    const extraLabel = ball.extras.type === "noball" ? "no-ball" : ball.extras.type;
+    return `${ball.bowler} to ${ball.batter} — ${extraLabel}${ball.runs ? ` + ${ball.runs} off bat` : ""}`;
+  }
+  if (ball.runs === 6) return `${ball.bowler} to ${ball.batter} — SIX`;
+  if (ball.runs === 4) return `${ball.bowler} to ${ball.batter} — FOUR`;
+  if (ball.runs === 0) return `${ball.bowler} to ${ball.batter} — dot ball`;
+  return `${ball.bowler} to ${ball.batter} — ${ball.runs} run${ball.runs === 1 ? "" : "s"}`;
+}
+
+export function CommentaryPanel({ balls = [] }) {
   const [filter, setFilter] = useState("all");
 
-  const items = commentary.filter((entry) => {
-    if (filter === "boundaries") return entry.type === "four" || entry.type === "six";
-    if (filter === "wickets") return entry.type === "wicket";
+  // Show newest balls first without mutating reducer array
+  const ordered = [...balls].reverse();
+  const items = ordered.filter((ball) => {
+    if (filter === "boundaries") return ball.runs === 4 || ball.runs === 6;
+    if (filter === "wickets") return Boolean(ball.wicket);
     return true;
   });
 
@@ -26,19 +52,15 @@ export function CommentaryPanel({ commentary }) {
     <div className="rounded-xl bg-white border border-rule overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-rule">
         <h2 className="text-base font-bold text-green-deep">
-          Ball-by-Ball Commentary{" "}
-          <span className="ml-1 font-mono text-[11px] font-normal text-ink-muted">
-            (preview)
-          </span>
+          Ball-by-Ball Commentary
         </h2>
 
-        <div className="flex items-center gap-1" role="tablist" aria-label="Filter commentary">
+        <div className="flex items-center gap-1" role="group" aria-label="Filter commentary">
           {FILTERS.map((f) => (
             <button
               key={f.key}
               type="button"
-              role="tab"
-              aria-selected={filter === f.key}
+              aria-pressed={filter === f.key}
               onClick={() => setFilter(f.key)}
               className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
                 filter === f.key
@@ -52,33 +74,46 @@ export function CommentaryPanel({ commentary }) {
         </div>
       </div>
 
-      {items.length === 0 ? (
+      {balls.length === 0 ? (
+        <div className="p-4">
+          <EmptyView
+            title="Waiting for first ball"
+            message="Live deliveries and AI commentary will appear here automatically."
+          />
+        </div>
+      ) : items.length === 0 ? (
         <p className="px-5 py-8 text-center text-sm text-ink-muted">
-          No {filter} in this demo snapshot.
+          No {filter} recorded yet.
         </p>
       ) : (
         <ul className="divide-y divide-rule">
-          {items.map((entry) => (
-            <li key={entry.id} className="flex gap-3.5 px-5 py-4">
+          {items.map((ball) => (
+            <li key={ball.seq} className="flex gap-3.5 px-5 py-4">
               <div className="flex flex-col items-center gap-1.5 w-11 shrink-0">
                 <span className="font-mono text-xs text-ink-muted tabular-nums">
-                  {entry.over}
+                  {ball.display}
                 </span>
                 <span
-                  className={`inline-flex h-7 w-7 items-center justify-center rounded-sm font-mono text-xs ${getBadgeClass(
-                    entry.type
+                  className={`inline-flex h-7 min-w-7 px-1 items-center justify-center rounded-sm font-mono text-xs ${getBadgeClass(
+                    ball
                   )}`}
                 >
-                  {entry.badge}
+                  {formatBadge(ball)}
                 </span>
               </div>
-              <div className="min-w-0 space-y-0.5">
+              <div className="min-w-0 space-y-1">
                 <p className="text-sm font-semibold text-ink">
-                  {entry.headline}
+                  {formatHeadline(ball)}
                 </p>
-                <p className="text-sm text-ink-secondary leading-relaxed">
-                  {entry.detail}
-                </p>
+                {ball.commentary ? (
+                  <p className="text-sm text-ink-secondary leading-relaxed">
+                    {ball.commentary}
+                  </p>
+                ) : (
+                  <p className="text-xs italic text-ink-muted">
+                    Generating commentary...
+                  </p>
+                )}
               </div>
             </li>
           ))}
