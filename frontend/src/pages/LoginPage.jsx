@@ -1,0 +1,107 @@
+import { useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { BrandMark } from "../components/BrandMark.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
+
+export function LoginPage() {
+  const { login } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTo = location.state?.from || "/";
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError("");
+    setSubmitting(true);
+
+    try {
+      await login({ email, password });
+      navigate(redirectTo, { replace: true });
+    } catch (err) {
+      setError(err.message || "Unable to log in. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-md px-4 py-12 sm:py-16">
+      <div className="rounded-xl bg-white border border-rule p-6 sm:p-8 space-y-6">
+        <div className="space-y-3 text-center">
+          <div className="flex justify-center">
+            <BrandMark />
+          </div>
+          <h1 className="font-broadcast text-3xl font-extrabold text-green-deep uppercase">
+            Log in
+          </h1>
+          <p className="text-sm text-ink-secondary">
+            Sign in to access your Krikbuzz Live account.
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="login-email" className="block text-xs font-semibold text-ink">
+              Email
+            </label>
+            <input
+              id="login-email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full rounded-md border border-rule bg-cream/60 px-3.5 py-2.5 text-sm text-ink focus:border-green focus:bg-white"
+              placeholder="you@example.com"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="login-password" className="block text-xs font-semibold text-ink">
+              Password
+            </label>
+            <input
+              id="login-password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full rounded-md border border-rule bg-cream/60 px-3.5 py-2.5 text-sm text-ink focus:border-green focus:bg-white"
+              placeholder="Enter your password"
+            />
+          </div>
+
+          {error && (
+            <p
+              role="alert"
+              className="rounded-md bg-coral-soft px-3.5 py-2.5 text-xs font-medium text-[#b83f12]"
+            >
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full rounded-md bg-green px-4 py-2.5 text-sm font-bold text-lime transition-colors hover:bg-green-deep disabled:opacity-60"
+          >
+            {submitting ? "Logging in..." : "Log in"}
+          </button>
+        </form>
+
+        <p className="text-center text-xs text-ink-secondary">
+          New to Krikbuzz Live?{" "}
+          <Link to="/signup" className="font-semibold text-green hover:underline">
+            Create an account
+          </Link>
+        </p>
+      </div>
+    </div>
+  );
+}

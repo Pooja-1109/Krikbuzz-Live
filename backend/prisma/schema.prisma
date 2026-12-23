@@ -1,0 +1,101 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  fan
+  admin
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(fan)
+  createdAt    DateTime @default(now())
+}
+
+model Match {
+  id         String @id
+  teamA      String
+  teamB      String
+  oversLimit Int
+  cycle      Int    @default(1)
+  status     String
+  lastSeq    Int    @default(0)
+}
+
+model Delivery {
+  id         BigInt   @id @default(autoincrement())
+  matchId    String
+  seq        Int
+  cycle      Int
+  innings    Int
+  over       Int
+  ballInOver Int
+  batter     String
+  nonStriker String
+  bowler     String
+  runsBat    Int
+  extrasType String?
+  extrasRuns Int      @default(0)
+  isWicket   Boolean  @default(false)
+  dismissal  String?
+  playerOut  String?
+  commentary String?
+  createdAt  DateTime @default(now())
+
+  @@unique([matchId, seq])
+  @@index([matchId, cycle, innings, over])
+}
+
+model Prediction {
+  id        String    @id @default(cuid())
+  userId    String
+  matchId   String
+  cycle     Int
+  innings   Int
+  over      Int
+  bucket    String
+  points    Int?
+  scoredAt  DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, matchId, cycle, innings, over])
+  @@index([matchId, cycle, innings, over])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  matchId   String
+  userId    String
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([matchId, createdAt])
+}
+
+model InningsSummary {
+  id         String   @id @default(cuid())
+  matchId    String
+  cycle      Int
+  innings    Int
+  highlights Json
+  source     String
+  createdAt  DateTime @default(now())
+
+  @@unique([matchId, cycle, innings])
+}
+
+model PushSubscription {
+  id       String @id @default(cuid())
+  matchId  String
+  endpoint String @unique
+  keys     Json
+}
