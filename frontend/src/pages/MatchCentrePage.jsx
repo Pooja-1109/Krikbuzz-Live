@@ -1,12 +1,13 @@
-import { ArrowLeft, MapPin } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, Radio } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AskMatchPanel } from "../components/match/AskMatchPanel.jsx";
 import { CommentaryPanel } from "../components/match/CommentaryPanel.jsx";
 import { FanChatPanel } from "../components/match/FanChatPanel.jsx";
 import { LeaderboardPanel } from "../components/match/LeaderboardPanel.jsx";
 import { PredictionsPanel } from "../components/match/PredictionsPanel.jsx";
 import { ScoreboardHeader } from "../components/match/ScoreboardHeader.jsx";
+import { ScorecardPanel } from "../components/match/ScorecardPanel.jsx";
 import { SafeImage } from "../components/SafeImage.jsx";
 import { ErrorView, LoadingView } from "../components/StateViews.jsx";
 import { useMatchFeed } from "../hooks/useMatchFeed.js";
@@ -16,17 +17,48 @@ import { HERO_IMAGE } from "../services/previewMatches.js";
 const TABS = [
   { key: "commentary", label: "Commentary" },
   { key: "predictions", label: "Predictions" },
+  { key: "scorecard", label: "Scorecard" },
   { key: "leaderboard", label: "Leaderboard" },
   { key: "chat", label: "Fan Chat" },
   { key: "ask", label: "Ask the Match" },
 ];
 
+function computeOverSummary(balls = []) {
+  const byKey = new Map();
+  for (const b of balls) {
+    const key = `${b.cycle ?? 1}-${b.innings ?? 1}-${b.over ?? 0}`;
+    const entry = byKey.get(key) || {
+      key,
+      innings: b.innings ?? 1,
+      over: (b.over ?? 0) + 1,
+      runs: 0,
+      wickets: 0,
+    };
+    entry.runs += (b.runs ?? 0) + (b.extras?.runs ?? 0);
+    if (b.wicket) entry.wickets += 1;
+    byKey.set(key, entry);
+  }
+  return [...byKey.values()].slice(-8);
+}
+
 export function MatchCentrePage() {
   const { matchId } = useParams();
+  const [searchParams] = useSearchParams();
   const activeMatchId = matchId || "demo";
-  const [activeTab, setActiveTab] = useState("commentary");
+  const initialTab = TABS.some((t) => t.key === searchParams.get("tab"))
+    ? searchParams.get("tab")
+    : "commentary";
+
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [availableMatches, setAvailableMatches] = useState([]);
   const tabRefs = useRef([]);
+
+  useEffect(() => {
+    const requested = searchParams.get("tab");
+    if (requested && TABS.some((t) => t.key === requested)) {
+      setActiveTab(requested);
+    }
+  }, [searchParams]);
 
   const {
     scoreboard,
@@ -42,6 +74,8 @@ export function MatchCentrePage() {
     dispatch,
   } = useMatchFeed(activeMatchId);
 
+  const overSummary = useMemo(() => computeOverSummary(balls), [balls]);
+
   useEffect(() => {
     const controller = new AbortController();
     fetchMatches(controller.signal)
@@ -51,7 +85,7 @@ export function MatchCentrePage() {
         }
       })
       .catch(() => {
-        // Non-fatal: current match view still loads directly
+        // Non-fatal
       });
     return () => controller.abort();
   }, []);
@@ -77,7 +111,7 @@ export function MatchCentrePage() {
   }
 
   return (
-    <div className="bg-cream">
+    <div className="bg-canvas text-ink">
       {/* Polite screen-reader region announcing each new delivery exactly once */}
       <div
         className="sr-only"
@@ -88,12 +122,12 @@ export function MatchCentrePage() {
         {lastAnnouncement}
       </div>
 
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
-        {/* Top bar: back link + live matches switcher */}
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-5">
+        {/* Top bar */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <Link
             to="/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-green hover:underline w-fit"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan hover:text-lime transition-colors w-fit"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             All Matches
@@ -105,10 +139,10 @@ export function MatchCentrePage() {
                 <Link
                   key={item.id}
                   to={`/matches/${item.id}`}
-                  className={`shrink-0 rounded-md px-3 py-1.5 font-mono text-[11px] font-semibold transition-colors ${
+                  className={`shrink-0 rounded-lg px-3 py-1.5 font-mono text-[11px] font-semibold transition-colors ${
                     item.id === activeMatchId
-                      ? "bg-green text-lime"
-                      : "bg-white border border-rule text-ink-secondary hover:border-green"
+                      ? "bg-lime text-canvas"
+                      : "bg-surface border border-line text-ink-secondary hover:border-cyan hover:text-white"
                   }`}
                 >
                   {item.teamA} v {item.teamB}
@@ -128,7 +162,7 @@ export function MatchCentrePage() {
                 Looking for the live simulated match?{" "}
                 <Link
                   to="/matches/demo"
-                  className="font-semibold text-green hover:underline"
+                  className="font-semibold text-lime hover:underline"
                 >
                   Open demo match
                 </Link>
@@ -137,15 +171,39 @@ export function MatchCentrePage() {
           </div>
         ) : (
           <>
-            {/* Focused Cricket-Green Scoreboard */}
             <ScoreboardHeader
               scoreboard={scoreboard}
               connectionStatus={connectionStatus}
             />
 
+            {/* Over-by-over summary strip */}
+            {overSummary.length > 0 && (
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+                <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider text-ink-muted mr-1">
+                  Overs
+                </span>
+                {overSummary.map((ov) => (
+                  <div
+                    key={ov.key}
+                    className="shrink-0 rounded-lg border border-line bg-surface px-3 py-1.5 font-mono text-xs tabular-nums flex items-center gap-2"
+                  >
+                    <span className="text-ink-muted">
+                      I{ov.innings}.{ov.over}
+                    </span>
+                    <span className="font-bold text-white">{ov.runs}</span>
+                    {ov.wickets > 0 && (
+                      <span className="text-coral font-bold">
+                        {ov.wickets}W
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Keyboard-accessible tab bar */}
             <div
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-rule pb-3"
+              className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 border-b border-line pb-3"
               role="tablist"
               aria-label="Match Centre sections"
             >
@@ -165,10 +223,10 @@ export function MatchCentrePage() {
                     aria-controls={`panel-${tab.key}`}
                     onClick={() => setActiveTab(tab.key)}
                     onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                    className={`shrink-0 rounded-md px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                    className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-semibold transition-colors ${
                       isSelected
-                        ? "bg-green text-white"
-                        : "text-ink-secondary hover:bg-cream-dark"
+                        ? "bg-lime text-canvas"
+                        : "bg-surface border border-line text-ink-secondary hover:border-cyan hover:text-white"
                     }`}
                   >
                     {tab.label}
@@ -183,10 +241,14 @@ export function MatchCentrePage() {
                 id={`panel-${activeTab}`}
                 role="tabpanel"
                 aria-labelledby={`tab-${activeTab}`}
-                className="lg:col-span-8"
+                className="lg:col-span-8 animate-fade-in"
+                key={activeTab}
               >
                 {activeTab === "commentary" && (
                   <CommentaryPanel balls={balls} />
+                )}
+                {activeTab === "scorecard" && (
+                  <ScorecardPanel scoreboard={scoreboard} />
                 )}
                 {activeTab === "predictions" && (
                   <PredictionsPanel
@@ -215,8 +277,8 @@ export function MatchCentrePage() {
               </div>
 
               <aside className="lg:col-span-4 space-y-4">
-                <div className="overflow-hidden rounded-xl bg-white border border-rule">
-                  <div className="aspect-[16/10] w-full bg-cream-dark">
+                <div className="overflow-hidden rounded-xl bg-surface border border-line">
+                  <div className="aspect-[16/10] w-full bg-surface-elevated">
                     <SafeImage
                       src={HERO_IMAGE.src}
                       alt={HERO_IMAGE.alt}
@@ -224,14 +286,14 @@ export function MatchCentrePage() {
                     />
                   </div>
                   <div className="p-4 space-y-2 text-sm">
-                    <p className="font-bold text-green-deep">
+                    <p className="font-bold text-white">
                       {scoreboard?.teamA} vs {scoreboard?.teamB}
                     </p>
                     <p className="flex items-center gap-1.5 text-xs text-ink-secondary">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-green" />
-                      Simulated demo match · Live feed
+                      <Radio className="h-3.5 w-3.5 shrink-0 text-lime" />
+                      Demo simulator · Live WebSocket feed
                     </p>
-                    <p className="text-xs text-ink-muted pt-2 border-t border-rule">
+                    <p className="text-xs text-ink-muted pt-2 border-t border-line font-mono tabular-nums">
                       Extras: {scoreboard?.extras?.total ?? 0} (wd{" "}
                       {scoreboard?.extras?.wide ?? 0}, nb{" "}
                       {scoreboard?.extras?.noball ?? 0}, b{" "}
@@ -241,11 +303,11 @@ export function MatchCentrePage() {
                   </div>
                 </div>
 
-                <p className="rounded-lg bg-cream-dark px-4 py-3 text-xs leading-relaxed text-ink-secondary">
-                  Scores, commentary, predictions, leaderboard, fan chat, and
-                  Ask the Match are connected to the live backend API and native
-                  WebSocket stream. Match deliveries are generated by the
-                  server-side demo simulator.
+                <p className="rounded-xl border border-line bg-surface px-4 py-3 text-xs leading-relaxed text-ink-muted">
+                  All scores, commentary, predictions, rankings, fan chat, and
+                  Ask the Match answers come from the live backend API and
+                  native WebSocket stream. Match deliveries are generated by the
+                  built-in demo simulator (not a real-world official feed).
                 </p>
               </aside>
             </div>

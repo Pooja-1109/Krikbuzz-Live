@@ -2,10 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { fetchLeaderboard } from "../../services/api.js";
 import { EmptyView, ErrorView, LoadingView } from "../StateViews.jsx";
 
-export function LeaderboardPanel({
-  matchId = "demo",
-  liveRows = null,
-}) {
+export function LeaderboardPanel({ matchId = "demo", liveRows = null }) {
   const [rows, setRows] = useState(liveRows ?? []);
   const [loading, setLoading] = useState(!liveRows);
   const [error, setError] = useState("");
@@ -40,13 +37,13 @@ export function LeaderboardPanel({
   if (error) return <ErrorView message={error} onRetry={loadLeaderboard} />;
 
   return (
-    <div className="rounded-xl bg-white border border-rule overflow-hidden">
-      <div className="flex items-baseline justify-between gap-2 px-5 py-4 border-b border-rule">
-        <h2 className="text-base font-bold text-green-deep">Leaderboard</h2>
+    <div className="rounded-xl bg-surface border border-line overflow-hidden">
+      <div className="flex items-baseline justify-between gap-2 px-5 py-4 border-b border-line">
+        <h2 className="text-base font-bold text-white">Leaderboard</h2>
         <button
           type="button"
           onClick={loadLeaderboard}
-          className="font-mono text-[11px] font-semibold text-green hover:underline"
+          className="font-mono text-[11px] font-semibold text-cyan hover:text-lime transition-colors"
         >
           Refresh
         </button>
@@ -62,23 +59,25 @@ export function LeaderboardPanel({
       ) : (
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="font-mono text-[10px] tracking-wider text-ink-muted uppercase border-b border-rule">
+            <tr className="font-mono text-[10px] tracking-wider text-ink-muted uppercase border-b border-line bg-canvas/50">
               <th className="px-5 py-2.5">#</th>
               <th className="px-2 py-2.5">Player</th>
               <th className="px-5 py-2.5 text-right">Pts</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-rule text-sm tabular-nums">
+          <tbody className="divide-y divide-line text-sm tabular-nums">
             {rows.map((row) => (
               <tr
                 key={row.userId}
-                className={row.rank === 1 ? "bg-green-soft/60" : ""}
+                className={row.rank === 1 ? "bg-surface-elevated/70" : ""}
               >
-                <td className="px-5 py-3 font-mono font-bold text-green">
+                <td className="px-5 py-3 font-mono font-bold text-lime">
                   {row.rank}
                 </td>
-                <td className="px-2 py-3 font-semibold text-ink">{row.name}</td>
-                <td className="px-5 py-3 text-right font-mono font-bold text-green-deep">
+                <td className="px-2 py-3 font-semibold text-white">
+                  {row.name}
+                </td>
+                <td className="px-5 py-3 text-right font-mono font-bold text-cyan">
                   {row.points}
                 </td>
               </tr>

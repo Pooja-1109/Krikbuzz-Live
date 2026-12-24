@@ -102,22 +102,22 @@ export function PredictionsPanel({
   if (error && !openInfo) return <ErrorView message={error} onRetry={loadData} />;
 
   return (
-    <div className="rounded-xl bg-white border border-rule p-5 sm:p-6 space-y-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-rule">
-        <h2 className="text-base font-bold text-green-deep">Over Predictions</h2>
-        <span className="font-mono text-[11px] text-ink-muted">
+    <div className="rounded-xl bg-surface border border-line p-5 sm:p-6 space-y-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-line">
+        <h2 className="text-base font-bold text-white">Over Predictions</h2>
+        <span className="font-mono text-[11px] text-cyan">
           10 pts exact · 3 pts adjacent
         </span>
       </div>
 
       {openInfo && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-cream px-3.5 py-2.5 text-xs">
-          <span className="font-semibold text-ink">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-canvas border border-line px-3.5 py-2.5 text-xs">
+          <span className="font-semibold text-white">
             Innings {openInfo.innings} · Over {openInfo.over + 1}
           </span>
           <span
             className={`font-mono font-semibold ${
-              openInfo.open ? "text-green" : "text-coral"
+              openInfo.open ? "text-lime" : "text-coral"
             }`}
           >
             {openInfo.open
@@ -129,7 +129,7 @@ export function PredictionsPanel({
 
       {!user ? (
         <p className="text-sm text-ink-secondary">
-          <Link to="/login" className="font-semibold text-green hover:underline">
+          <Link to="/login" className="font-semibold text-lime hover:underline">
             Log in
           </Link>{" "}
           to predict runs for the next over and compete on the leaderboard.
@@ -143,7 +143,7 @@ export function PredictionsPanel({
                 type="button"
                 disabled={!openInfo?.open || submitting}
                 onClick={() => handlePredict(b.key)}
-                className="rounded-md border border-rule bg-cream/60 px-3 py-3 text-sm font-bold text-green-deep transition-colors hover:border-green hover:bg-green hover:text-lime disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-lg border border-line bg-surface-elevated px-3 py-3 text-sm font-bold text-white transition-colors hover:border-lime hover:bg-lime hover:text-canvas disabled:cursor-not-allowed disabled:opacity-45"
               >
                 {b.label}
               </button>
@@ -158,12 +158,12 @@ export function PredictionsPanel({
           )}
 
           {submitSuccess && (
-            <p className="text-xs font-medium text-green" role="status">
+            <p className="text-xs font-medium text-lime" role="status">
               {submitSuccess}
             </p>
           )}
           {submitError && (
-            <p className="text-xs font-medium text-[#b83f12]" role="alert">
+            <p className="text-xs font-medium text-[#ff9f87]" role="alert">
               {submitError}
             </p>
           )}
@@ -171,10 +171,10 @@ export function PredictionsPanel({
       )}
 
       {user && (
-        <div className="pt-4 border-t border-rule space-y-2.5">
+        <div className="pt-4 border-t border-line space-y-2.5">
           <div className="flex items-center justify-between text-xs">
-            <h3 className="font-bold text-ink">Your predictions</h3>
-            <span className="font-mono font-bold text-green">
+            <h3 className="font-bold text-white">Your predictions</h3>
+            <span className="font-mono font-bold text-lime">
               Total: {totalPoints} pts
             </span>
           </div>
@@ -185,17 +185,17 @@ export function PredictionsPanel({
               message="Pick a run bucket before the next over begins."
             />
           ) : (
-            <ul className="divide-y divide-rule text-xs tabular-nums">
+            <ul className="divide-y divide-line text-xs tabular-nums">
               {myPredictions.map((p) => (
                 <li
                   key={p.id}
-                  className="flex items-center justify-between py-2 gap-2"
+                  className="flex items-center justify-between py-2.5 gap-2"
                 >
                   <span className="text-ink-secondary">
                     Inn {p.innings} · Ov {p.over + 1} ·{" "}
-                    <strong className="text-ink">{p.bucket}</strong>
+                    <strong className="text-white">{p.bucket}</strong>
                   </span>
-                  <span className="font-mono font-semibold text-green">
+                  <span className="font-mono font-semibold text-lime">
                     {p.scoredAt ? `${p.points} pts` : "Pending"}
                   </span>
                 </li>

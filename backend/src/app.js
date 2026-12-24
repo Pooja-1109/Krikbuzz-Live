@@ -8,6 +8,7 @@ import apiRoutes from "./routes/index.js";
 import { createAskService } from "./services/askService.js";
 import { createAuthService } from "./services/authService.js";
 import { createChatService } from "./services/chatService.js";
+import { createCricketDataService } from "./services/cricketData/service.js";
 import { createLlmProvider } from "./services/llm/provider.js";
 import { createPredictionService } from "./services/predictionService.js";
 import { AppError } from "./utils/appError.js";
@@ -20,6 +21,7 @@ export function createApp({
   predictionService = null,
   chatService = null,
   askService = null,
+  cricketService = null,
   authConfig = {},
 } = {}) {
   const app = express();
@@ -54,6 +56,16 @@ export function createApp({
     (repos ? createChatService({ repos, llm: resolvedLlm, bus }) : null);
   app.locals.askService =
     askService ?? (repos ? createAskService({ repos, llm: resolvedLlm }) : null);
+  app.locals.cricketService =
+    cricketService ??
+    createCricketDataService({
+      provider: env.CRICKET_DATA_PROVIDER,
+      apiKey: env.CRICKET_API_KEY,
+      baseUrl: env.CRICKET_API_BASE_URL,
+      cacheTtlMs: env.CRICKET_CACHE_TTL_MS,
+      pollIntervalMs: env.CRICKET_POLL_INTERVAL_MS,
+      bus,
+    });
 
   app.use(
     cors({

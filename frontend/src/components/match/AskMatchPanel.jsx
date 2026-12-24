@@ -50,10 +50,10 @@ export function AskMatchPanel({ matchId = "demo" }) {
   }
 
   return (
-    <div className="rounded-xl bg-navy text-white p-5 sm:p-6 space-y-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-white/15">
+    <div className="rounded-xl bg-gradient-to-br from-[#0e2036] to-surface border border-cyan/30 p-5 sm:p-6 space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-line">
         <h2 className="text-base font-bold text-white">Ask the Match</h2>
-        <span className="font-mono text-[11px] text-lime">
+        <span className="font-mono text-[11px] text-cyan">
           Grounded in live match data
         </span>
       </div>
@@ -68,7 +68,7 @@ export function AskMatchPanel({ matchId = "demo" }) {
               setQuestion(prompt);
               submitQuestion(prompt);
             }}
-            className="rounded-md bg-white/10 px-3 py-1.5 text-xs text-white/90 hover:bg-white/20 disabled:opacity-50"
+            className="rounded-full bg-surface-elevated border border-line px-3 py-1.5 text-xs text-ink-secondary hover:border-cyan hover:text-white disabled:opacity-50 transition-colors"
           >
             {prompt}
           </button>
@@ -88,23 +88,26 @@ export function AskMatchPanel({ matchId = "demo" }) {
             disabled={loading}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Ask about score, batters, overs, extras..."
-            className="flex-1 rounded-md bg-white/10 border border-white/20 px-3.5 py-2.5 text-sm text-white placeholder:text-white/50 focus:border-lime"
+            className="flex-1 rounded-lg bg-canvas border border-line px-3.5 py-2.5 text-sm text-white placeholder:text-ink-muted focus:border-lime"
           />
           <button
             type="submit"
             disabled={loading}
-            className="rounded-md bg-lime px-4 py-2.5 text-xs font-bold text-green-deep hover:bg-lime-dim disabled:opacity-60"
+            className="rounded-lg bg-lime px-5 py-2.5 text-xs font-bold text-canvas hover:bg-lime-dim disabled:opacity-60 transition-colors"
           >
             {loading ? "Asking..." : "Ask"}
           </button>
         </div>
-        <div className="flex justify-end font-mono text-[11px] text-white/55 tabular-nums">
+        <div className="flex justify-end font-mono text-[11px] text-ink-muted tabular-nums">
           {question.length}/{MAX_QUESTION_LENGTH}
         </div>
       </form>
 
       {error && (
-        <p role="alert" className="rounded-md bg-coral/20 px-3.5 py-2.5 text-xs text-white">
+        <p
+          role="alert"
+          className="rounded-lg bg-coral-soft border border-coral/35 px-3.5 py-2.5 text-xs text-[#ff9f87]"
+        >
           {error}
         </p>
       )}
@@ -112,7 +115,7 @@ export function AskMatchPanel({ matchId = "demo" }) {
       {answer && (
         <div
           role="status"
-          className="rounded-md bg-white/10 border border-white/15 px-4 py-3 text-sm text-white leading-relaxed"
+          className="rounded-lg bg-canvas border border-cyan/35 px-4 py-3 text-sm text-white leading-relaxed animate-fade-in"
         >
           {answer}
         </div>

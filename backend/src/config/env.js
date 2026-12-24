@@ -28,6 +28,7 @@ export const envSchema = z.object({
   CORS_ORIGIN: z.string().default("http://localhost:5173"),
 
   DATABASE_URL: optionalNonEmpty,
+  DIRECT_URL: optionalNonEmpty,
 
   JWT_SECRET: optionalJwtSecret,
   JWT_TTL: z.string().trim().min(1).default("12h"),
@@ -45,6 +46,18 @@ export const envSchema = z.object({
 
   DEMO_OVERS: z.coerce.number().int().min(1).max(50).default(5),
   SIM_INTERVAL_MS: z.coerce.number().int().min(100).max(3000).default(2500),
+
+  CRICKET_DATA_PROVIDER: z
+    .enum(["cricketdata", "none"])
+    .default("none"),
+  CRICKET_API_KEY: optionalNonEmpty,
+  CRICKET_API_BASE_URL: z
+    .string()
+    .trim()
+    .min(1)
+    .default("https://api.cricapi.com/v1"),
+  CRICKET_CACHE_TTL_MS: z.coerce.number().int().min(15_000).max(3_600_000).default(120_000),
+  CRICKET_POLL_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(0),
 });
 
 export function parseEnv(rawEnv = process.env) {

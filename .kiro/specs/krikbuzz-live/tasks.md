@@ -6,17 +6,17 @@ The plan builds the backend first (auth, scoring, simulator, WebSocket hub, pred
 
 ## Tasks
 
-- [ ] 1. Backend foundation
-  - [ ] 1.1 Add dependencies, test tooling and environment config
+- [x] 1. Backend foundation
+  - [x] 1.1 Add dependencies, test tooling and environment config
     - Add `ws`, `prisma`, `@prisma/client`, `bcrypt`, `jsonwebtoken`, `ioredis` to the backend; add `vitest`, `supertest`, `fast-check` as dev dependencies; add `test` scripts at root, backend and frontend using `vitest --run`
     - Extend `config/env.js` Zod schema with `DATABASE_URL`, `JWT_SECRET`, `JWT_TTL`, `ADMIN_EMAILS`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `REDIS_URL`, `DEMO_OVERS`, `SIM_INTERVAL_MS` (max 3000)
     - Update `.env.example` with every variable and no secret values
     - _Requirements: 3.3, 9.2, 9.4, 24.4_
-  - [ ] 1.2 Create the Prisma schema and first migration
+  - [x] 1.2 Create the Prisma schema and first migration
     - Models `User`, `Match`, `Delivery`, `Prediction`, `ChatMessage`, `InningsSummary`, `PushSubscription` with the unique constraints from the design
     - Add `db/prisma.js` client singleton
     - _Requirements: 6.1, 6.3, 13.7_
-  - [ ] 1.3 Add repository layer and dependency injection
+  - [x] 1.3 Add repository layer and dependency injection
     - Define repository interfaces and implement Prisma and in-memory versions for users, matches, deliveries, predictions, chat and summaries
     - Change `app.js` to `createApp({repos, llm, bus})` so tests can inject in-memory repos and a stub LLM
     - _Requirements: 24.1_
@@ -96,7 +96,7 @@ The plan builds the backend first (auth, scoring, simulator, WebSocket hub, pred
     - Connect with and without `since`; replay arrives before live balls in order; unknown match closes; 50 clients receive every ball within 1 s; `LOAD_URL` env switches the load test to a deployed URL
     - _Requirements: 10.2, 10.4, 11.1, 11.3, 24.3_
 
-- [ ] 7. Predictions and leaderboard
+- [x] 7. Predictions and leaderboard
   - [x] 7.1 Implement `domain/buckets.js` and `domain/predictionWindow.js`
     - `bucketOf(runs)`, `pointsFor(predicted, actual)`, `decide(state, {innings, over})` returning `OPEN`, `LOCKED` or `NOT_OPEN`
     - _Requirements: 13.4, 13.5, 13.8, 14.1, 14.2_
@@ -117,7 +117,7 @@ The plan builds the backend first (auth, scoring, simulator, WebSocket hub, pred
   - [x] 7.6 Write property test for leaderboard ordering
     - **Property 13: Leaderboard ordering**
     - **Validates: Requirements 14.5, 14.6**
-  - [ ] 7.7 Write prediction contract and concurrency tests
+  - [x] 7.7 Write prediction contract and concurrency tests
     - Bucket validation, locked and not-open overs, duplicate 409, 20 concurrent duplicate requests create one row on Postgres, leaderboard after a scored over
     - _Requirements: 13.2, 13.3, 13.4, 13.5, 13.6, 13.7, 14.5, 24.1, 24.2_
 
@@ -167,7 +167,7 @@ The plan builds the backend first (auth, scoring, simulator, WebSocket hub, pred
 - [x] 11. Checkpoint: backend complete
   - Run all backend unit, property, contract and WebSocket tests; ask the user if questions arise.
 
-- [ ] 12. Web client on live data
+- [x] 12. Web client on live data
   - [x] 12.1 Implement the API client, auth context and auth pages
     - `api.js` fetch wrapper with Bearer header and `{error:{code,message}}` parsing; `authContext` storing the token in `localStorage`; `LoginPage`, `SignupPage`, log-out in `Navbar`
     - _Requirements: 18.8_
@@ -189,14 +189,14 @@ The plan builds the backend first (auth, scoring, simulator, WebSocket hub, pred
   - [x] 12.7 Wire the Ask the Match panel
     - Question input with example prompts, loading state, answer display, inline 429 message
     - _Requirements: 17.1, 18.2, 18.9_
-  - [ ] 12.8 Add state views, keyboard support and responsive fixes
+  - [x] 12.8 Add state views, keyboard support and responsive fixes
     - Shared Loading, Empty and Error (with retry) components on every panel; `role="tablist"` arrow-key tabs; visible focus rings; accessible names for icon buttons; check layouts at 360, 768 and 1440 px
     - _Requirements: 18.1, 18.2, 18.3, 18.4, 18.5, 18.6_
   - [x] 12.9 Write frontend component tests
     - Loading, empty and error states; inline 409/422/429 messages; live region text; arrow-key tab navigation; chat HTML rendered as text
     - _Requirements: 15.10, 18.2, 18.3, 18.4, 18.5, 18.7, 18.9, 24.2_
 
-- [ ] 13. Checkpoint: end-to-end on one instance
+- [x] 13. Checkpoint: end-to-end on one instance
   - Run all tests, run frontend and backend together, and confirm a reconnect after toggling the network replays every missed ball; ask the user if questions arise.
 
 - [ ] 14. Redis scaling and innings summaries
@@ -237,6 +237,7 @@ The plan builds the backend first (auth, scoring, simulator, WebSocket hub, pred
 - Tasks marked `*` are optional and can be skipped for a faster first version.
 - Property tests use fast-check with at least 100 runs and the tag `// Feature: krikbuzz-live, Property N: <title>`.
 - Contract tests run against in-memory repositories and a stub LLM; Postgres and Redis integration tests need `DATABASE_URL` and `REDIS_URL`.
+- **Real Cricket Data Integration (CricketData/CricAPI):** Completed and verified against live `https://api.cricapi.com/v1` (`GET /api/cricket/matches`, `GET /api/cricket/matches/:id`, `/ws?matchId=live-feed`, `backend/tests/cricketData.test.js`, `frontend/src/pages/RealMatchCentrePage.jsx`). Kept separate from the Redis scaling items listed under Task 14 above.
 
 ## Task Dependency Graph
 

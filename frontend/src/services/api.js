@@ -112,3 +112,13 @@ export function askMatchQuestion(matchId, question) {
     body: JSON.stringify({ question }),
   });
 }
+
+export function fetchRealCricketMatches(signal) {
+  return fetchJson("/api/cricket/matches", { signal });
+}
+
+export function fetchRealCricketMatch(matchId, signal) {
+  return fetchJson(`/api/cricket/matches/${encodeURIComponent(matchId)}`, {
+    signal,
+  });
+}

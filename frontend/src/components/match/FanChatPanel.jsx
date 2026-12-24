@@ -49,9 +49,9 @@ export function FanChatPanel({
   }
 
   return (
-    <div className="rounded-xl bg-white border border-rule overflow-hidden">
-      <div className="flex items-baseline justify-between gap-2 px-5 py-4 border-b border-rule">
-        <h2 className="text-base font-bold text-green-deep">Fan Chat</h2>
+    <div className="rounded-xl bg-surface border border-line overflow-hidden">
+      <div className="flex items-baseline justify-between gap-2 px-5 py-4 border-b border-line">
+        <h2 className="text-base font-bold text-white">Fan Chat</h2>
         <span className="font-mono text-[11px] text-ink-muted">
           {messages.length} message{messages.length === 1 ? "" : "s"}
         </span>
@@ -65,11 +65,11 @@ export function FanChatPanel({
           />
         </div>
       ) : (
-        <ul className="divide-y divide-rule px-5 max-h-96 overflow-y-auto">
+        <ul className="divide-y divide-line px-5 max-h-96 overflow-y-auto">
           {messages.map((msg) => (
-            <li key={msg.id} className="py-3.5 space-y-1">
+            <li key={msg.id} className="py-3.5 space-y-1 animate-fade-in">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-mono font-semibold text-green">
+                <span className="font-mono font-semibold text-cyan">
                   {msg.userName || "Fan"}
                 </span>
                 {msg.createdAt && (
@@ -89,10 +89,10 @@ export function FanChatPanel({
         </ul>
       )}
 
-      <div className="border-t border-rule bg-cream px-4 py-3.5 space-y-2">
+      <div className="border-t border-line bg-canvas/60 px-4 py-3.5 space-y-2">
         {!user ? (
           <p className="text-xs text-ink-secondary">
-            <Link to="/login" className="font-semibold text-green hover:underline">
+            <Link to="/login" className="font-semibold text-lime hover:underline">
               Log in
             </Link>{" "}
             to join the live fan chat.
@@ -111,19 +111,22 @@ export function FanChatPanel({
                 disabled={sending}
                 onChange={(e) => setText(e.target.value)}
                 placeholder="Share your thoughts on the over..."
-                className="flex-1 rounded-md border border-rule bg-white px-3 py-2 text-sm text-ink focus:border-green"
+                className="flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-white placeholder:text-ink-muted focus:border-lime"
               />
               <button
                 type="submit"
                 disabled={sending}
-                className="rounded-md bg-green px-4 py-2 text-xs font-bold text-lime hover:bg-green-deep disabled:opacity-60"
+                className="rounded-lg bg-lime px-4 py-2 text-xs font-bold text-canvas hover:bg-lime-dim disabled:opacity-60 transition-colors"
               >
                 {sending ? "Sending..." : "Send"}
               </button>
             </div>
 
             <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-[#b83f12] font-medium" role={error ? "alert" : undefined}>
+              <span
+                className="text-[#ff9f87] font-medium"
+                role={error ? "alert" : undefined}
+              >
                 {error}
               </span>
               <span className="font-mono text-ink-muted tabular-nums">

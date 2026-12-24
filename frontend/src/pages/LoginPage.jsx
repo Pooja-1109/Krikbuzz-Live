@@ -31,22 +31,25 @@ export function LoginPage() {
 
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:py-16">
-      <div className="rounded-xl bg-white border border-rule p-6 sm:p-8 space-y-6">
+      <div className="rounded-2xl bg-surface border border-line p-6 sm:p-8 space-y-6">
         <div className="space-y-3 text-center">
           <div className="flex justify-center">
             <BrandMark />
           </div>
-          <h1 className="font-broadcast text-3xl font-extrabold text-green-deep uppercase">
+          <h1 className="font-broadcast text-3xl font-extrabold text-white uppercase">
             Log in
           </h1>
           <p className="text-sm text-ink-secondary">
-            Sign in to access your Krikbuzz Live account.
+            Sign in to submit over predictions and join live fan chat.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="login-email" className="block text-xs font-semibold text-ink">
+            <label
+              htmlFor="login-email"
+              className="block text-xs font-semibold text-ink-secondary"
+            >
               Email
             </label>
             <input
@@ -56,13 +59,16 @@ export function LoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-md border border-rule bg-cream/60 px-3.5 py-2.5 text-sm text-ink focus:border-green focus:bg-white"
+              className="w-full rounded-lg border border-line bg-canvas px-3.5 py-2.5 text-sm text-white placeholder:text-ink-muted focus:border-lime"
               placeholder="you@example.com"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="login-password" className="block text-xs font-semibold text-ink">
+            <label
+              htmlFor="login-password"
+              className="block text-xs font-semibold text-ink-secondary"
+            >
               Password
             </label>
             <input
@@ -72,7 +78,7 @@ export function LoginPage() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-md border border-rule bg-cream/60 px-3.5 py-2.5 text-sm text-ink focus:border-green focus:bg-white"
+              className="w-full rounded-lg border border-line bg-canvas px-3.5 py-2.5 text-sm text-white placeholder:text-ink-muted focus:border-lime"
               placeholder="Enter your password"
             />
           </div>
@@ -80,7 +86,7 @@ export function LoginPage() {
           {error && (
             <p
               role="alert"
-              className="rounded-md bg-coral-soft px-3.5 py-2.5 text-xs font-medium text-[#b83f12]"
+              className="rounded-lg bg-coral-soft border border-coral/35 px-3.5 py-2.5 text-xs font-medium text-[#ff9f87]"
             >
               {error}
             </p>
@@ -89,7 +95,7 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-md bg-green px-4 py-2.5 text-sm font-bold text-lime transition-colors hover:bg-green-deep disabled:opacity-60"
+            className="w-full rounded-lg bg-lime px-4 py-2.5 text-sm font-bold text-canvas transition-colors hover:bg-lime-dim disabled:opacity-60"
           >
             {submitting ? "Logging in..." : "Log in"}
           </button>
@@ -97,7 +103,7 @@ export function LoginPage() {
 
         <p className="text-center text-xs text-ink-secondary">
           New to Krikbuzz Live?{" "}
-          <Link to="/signup" className="font-semibold text-green hover:underline">
+          <Link to="/signup" className="font-semibold text-cyan hover:text-lime">
             Create an account
           </Link>
         </p>

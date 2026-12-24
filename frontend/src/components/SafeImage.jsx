@@ -16,7 +16,7 @@ export function SafeImage({
       alt={alt}
       loading={loading}
       onError={() => setFailed(true)}
-      className={`object-cover ${className}`}
+      className={`object-cover bg-surface-elevated ${className}`}
     />
   );
 }

@@ -1,6 +1,7 @@
 import { WebSocket, WebSocketServer } from "ws";
 import { createRingBuffer, mergeReplay } from "../domain/replay.js";
 import { foldDeliveries, toScoreboardSnapshot } from "../domain/scoring.js";
+import { REAL_FEED_ROOM } from "../services/cricketData/service.js";
 import { serializeBall } from "../utils/serializeBall.js";
 
 const DEFAULT_HEARTBEAT_MS = 25_000;
@@ -48,6 +49,7 @@ export function createWsHub({
   repos,
   bus,
   simulator = null,
+  cricketService = null,
   ringBufferCapacity = 1000,
   heartbeatIntervalMs = DEFAULT_HEARTBEAT_MS,
   maxBufferedAmount = DEFAULT_MAX_BUFFERED_BYTES,
@@ -185,6 +187,21 @@ export function createWsHub({
 
     if (!matchId) {
       sendErrorAndClose(ws, 4404, "MATCH_NOT_FOUND", "Query parameter 'matchId' is required");
+      return;
+    }
+
+    // Dedicated real-provider feed room — strictly separated from simulator matches
+    if (matchId === REAL_FEED_ROOM) {
+      client.mode = "live";
+      addClientToRoom(REAL_FEED_ROOM, client);
+      const snapshot = cricketService?.getCachedSnapshot?.() ?? {
+        provider: "none",
+        configured: false,
+        lastUpdated: null,
+        grouped: { live: [], upcoming: [], completed: [], unknown: [] },
+        matches: [],
+      };
+      sendSerialized(client, JSON.stringify({ type: "real_snapshot", ...snapshot }));
       return;
     }
 

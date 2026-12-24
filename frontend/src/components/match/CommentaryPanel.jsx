@@ -18,9 +18,9 @@ function formatBadge(ball) {
 
 function getBadgeClass(ball) {
   if (ball.wicket) return "bg-coral text-white font-bold";
-  if (ball.runs === 6) return "bg-lime text-green-deep font-bold";
-  if (ball.runs === 4) return "bg-green text-white font-bold";
-  return "bg-cream text-ink-secondary font-semibold";
+  if (ball.runs === 6) return "bg-lime text-canvas font-bold";
+  if (ball.runs === 4) return "bg-cyan text-canvas font-bold";
+  return "bg-surface-elevated text-ink-secondary font-semibold";
 }
 
 function formatHeadline(ball) {
@@ -28,19 +28,23 @@ function formatHeadline(ball) {
     return `${ball.bowler} to ${ball.batter} — OUT (${ball.wicket.kind}, ${ball.wicket.playerOut})`;
   }
   if (ball.extras?.type) {
-    const extraLabel = ball.extras.type === "noball" ? "no-ball" : ball.extras.type;
-    return `${ball.bowler} to ${ball.batter} — ${extraLabel}${ball.runs ? ` + ${ball.runs} off bat` : ""}`;
+    const extraLabel =
+      ball.extras.type === "noball" ? "no-ball" : ball.extras.type;
+    return `${ball.bowler} to ${ball.batter} — ${extraLabel}${
+      ball.runs ? ` + ${ball.runs} off bat` : ""
+    }`;
   }
   if (ball.runs === 6) return `${ball.bowler} to ${ball.batter} — SIX`;
   if (ball.runs === 4) return `${ball.bowler} to ${ball.batter} — FOUR`;
   if (ball.runs === 0) return `${ball.bowler} to ${ball.batter} — dot ball`;
-  return `${ball.bowler} to ${ball.batter} — ${ball.runs} run${ball.runs === 1 ? "" : "s"}`;
+  return `${ball.bowler} to ${ball.batter} — ${ball.runs} run${
+    ball.runs === 1 ? "" : "s"
+  }`;
 }
 
 export function CommentaryPanel({ balls = [] }) {
   const [filter, setFilter] = useState("all");
 
-  // Show newest balls first without mutating reducer array
   const ordered = [...balls].reverse();
   const items = ordered.filter((ball) => {
     if (filter === "boundaries") return ball.runs === 4 || ball.runs === 6;
@@ -49,13 +53,17 @@ export function CommentaryPanel({ balls = [] }) {
   });
 
   return (
-    <div className="rounded-xl bg-white border border-rule overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-rule">
-        <h2 className="text-base font-bold text-green-deep">
+    <div className="rounded-xl bg-surface border border-line overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-line">
+        <h2 className="text-base font-bold text-white">
           Ball-by-Ball Commentary
         </h2>
 
-        <div className="flex items-center gap-1" role="group" aria-label="Filter commentary">
+        <div
+          className="flex items-center gap-1"
+          role="group"
+          aria-label="Filter commentary"
+        >
           {FILTERS.map((f) => (
             <button
               key={f.key}
@@ -64,8 +72,8 @@ export function CommentaryPanel({ balls = [] }) {
               onClick={() => setFilter(f.key)}
               className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
                 filter === f.key
-                  ? "bg-green text-white"
-                  : "text-ink-secondary hover:bg-cream"
+                  ? "bg-lime text-canvas"
+                  : "text-ink-secondary hover:bg-surface-elevated hover:text-white"
               }`}
             >
               {f.label}
@@ -86,15 +94,20 @@ export function CommentaryPanel({ balls = [] }) {
           No {filter} recorded yet.
         </p>
       ) : (
-        <ul className="divide-y divide-rule">
-          {items.map((ball) => (
-            <li key={ball.seq} className="flex gap-3.5 px-5 py-4">
+        <ul className="divide-y divide-line">
+          {items.map((ball, idx) => (
+            <li
+              key={ball.seq}
+              className={`flex gap-3.5 px-5 py-4 ${
+                idx === 0 ? "animate-fade-in bg-surface-elevated/35" : ""
+              }`}
+            >
               <div className="flex flex-col items-center gap-1.5 w-11 shrink-0">
                 <span className="font-mono text-xs text-ink-muted tabular-nums">
                   {ball.display}
                 </span>
                 <span
-                  className={`inline-flex h-7 min-w-7 px-1 items-center justify-center rounded-sm font-mono text-xs ${getBadgeClass(
+                  className={`inline-flex h-7 min-w-7 px-1 items-center justify-center rounded-md font-mono text-xs ${getBadgeClass(
                     ball
                   )}`}
                 >
@@ -102,7 +115,7 @@ export function CommentaryPanel({ balls = [] }) {
                 </span>
               </div>
               <div className="min-w-0 space-y-1">
-                <p className="text-sm font-semibold text-ink">
+                <p className="text-sm font-semibold text-white">
                   {formatHeadline(ball)}
                 </p>
                 {ball.commentary ? (

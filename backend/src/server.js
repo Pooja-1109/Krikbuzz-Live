@@ -9,6 +9,7 @@ import { createMemoryRepos, createPrismaRepos } from "./repositories/index.js";
 import { createPredictionService } from "./services/predictionService.js";
 import { createChatService } from "./services/chatService.js";
 import { createCommentaryService } from "./services/commentaryService.js";
+import { createCricketDataService } from "./services/cricketData/service.js";
 import { createLlmProvider } from "./services/llm/provider.js";
 import { createSimulator } from "./services/simulator.js";
 import { createWsHub } from "./socket/hub.js";
@@ -89,6 +90,14 @@ const llm = createLlmProvider({
 const predictionService = createPredictionService({ repos, simulator, bus });
 const chatService = createChatService({ repos, llm, bus });
 const commentaryService = createCommentaryService({ repos, llm, bus });
+const cricketService = createCricketDataService({
+  provider: env.CRICKET_DATA_PROVIDER,
+  apiKey: env.CRICKET_API_KEY,
+  baseUrl: env.CRICKET_API_BASE_URL,
+  cacheTtlMs: env.CRICKET_CACHE_TTL_MS,
+  pollIntervalMs: env.CRICKET_POLL_INTERVAL_MS,
+  bus,
+});
 const detachPredictions = predictionService.attachToBus();
 const detachCommentary = commentaryService.attachToBus();
 
@@ -99,6 +108,7 @@ const app = createApp({
   simulator,
   predictionService,
   chatService,
+  cricketService,
   authConfig: { jwtSecret },
 });
 const server = http.createServer(app);
@@ -107,11 +117,13 @@ const wsHub = createWsHub({
   repos,
   bus,
   simulator,
+  cricketService,
 });
 
 await simulator.boot();
 await predictionService.sweepUnscoredOvers("demo");
 await simulator.start();
+cricketService.startPolling();
 
 server.listen(env.PORT, () => {
   console.log(
@@ -127,6 +139,7 @@ server.listen(env.PORT, () => {
 
 async function shutdown(signal) {
   console.log(`\nReceived ${signal}. Shutting down gracefully...`);
+  cricketService.stopPolling();
   simulator.stop();
   detachCommentary();
   detachPredictions();

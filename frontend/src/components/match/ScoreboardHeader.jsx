@@ -15,17 +15,19 @@ function teamCode(name) {
 }
 
 function getBallClass(label) {
-  if (label === "W" || String(label).includes("+W")) return "bg-coral text-white font-bold";
-  if (label === "6") return "bg-lime text-green-deep font-bold";
-  if (label === "4") return "bg-white/20 text-lime font-bold";
-  return "bg-white/10 text-white/90";
+  if (label === "W" || String(label).includes("+W")) {
+    return "bg-coral text-white font-bold";
+  }
+  if (label === "6") return "bg-lime text-canvas font-bold";
+  if (label === "4") return "bg-cyan text-canvas font-bold";
+  return "bg-surface-elevated text-ink-secondary";
 }
 
 function ConnectionPill({ status }) {
   if (status === "connected") {
     return (
-      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-lime">
-        <span className="h-2 w-2 rounded-full bg-lime" aria-hidden="true" />
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-canvas/70 border border-lime/40 px-2.5 py-0.5 font-mono text-[11px] font-bold text-lime">
+        <span className="h-1.5 w-1.5 rounded-full bg-lime animate-pulse-live" aria-hidden="true" />
         Live
       </span>
     );
@@ -34,9 +36,9 @@ function ConnectionPill({ status }) {
     return (
       <span
         role="status"
-        className="inline-flex items-center gap-1.5 font-mono text-[11px] text-amber"
+        className="inline-flex items-center gap-1.5 rounded-full bg-canvas/70 border border-amber/40 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber"
       >
-        <span className="h-2 w-2 rounded-full bg-amber" aria-hidden="true" />
+        <span className="h-1.5 w-1.5 rounded-full bg-amber" aria-hidden="true" />
         Reconnecting...
       </span>
     );
@@ -45,15 +47,15 @@ function ConnectionPill({ status }) {
     return (
       <span
         role="status"
-        className="inline-flex items-center gap-1.5 font-mono text-[11px] text-coral"
+        className="inline-flex items-center gap-1.5 rounded-full bg-canvas/70 border border-coral/40 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-coral"
       >
-        <span className="h-2 w-2 rounded-full bg-coral" aria-hidden="true" />
+        <span className="h-1.5 w-1.5 rounded-full bg-coral" aria-hidden="true" />
         Disconnected
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-white/70">
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-canvas/70 border border-line px-2.5 py-0.5 font-mono text-[11px] text-ink-muted">
       Connecting...
     </span>
   );
@@ -74,48 +76,54 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
     : null;
 
   return (
-    <section className="rounded-xl bg-green-deep text-white overflow-hidden">
-      <div className="p-5 sm:p-7 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/75">
-          <span className="font-mono font-semibold text-lime uppercase">
-            {scoreboard.teamA} vs {scoreboard.teamB} · Innings {scoreboard.innings} · Cycle {scoreboard.cycle}
+    <section className="overflow-hidden rounded-2xl border border-line bg-surface">
+      <div className="bg-gradient-to-br from-[#102033] via-surface to-surface p-5 sm:p-7 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-mono font-semibold text-cyan uppercase">
+            {scoreboard.teamA} vs {scoreboard.teamB} ·{" "}
+            <span className="whitespace-nowrap">Innings {scoreboard.innings}</span> ·{" "}
+            <span className="whitespace-nowrap">Cycle {scoreboard.cycle}</span>{" "}
+            <span className="text-ink-muted whitespace-nowrap">· Demo</span>
           </span>
           <ConnectionPill status={connectionStatus} />
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
           <div className="flex items-center gap-4 min-w-0">
-            <TeamCrest code={battingCode} size="lg" onDark />
+            <TeamCrest code={battingCode} size="lg" />
             <div className="min-w-0">
-              <p className="text-sm font-medium text-white/80 truncate">
+              <p className="text-sm font-medium text-ink-secondary truncate">
                 {scoreboard.battingTeam}{" "}
-                <span className="ml-1.5 font-mono text-[10px] text-lime uppercase">
+                <span className="ml-1.5 font-mono text-[10px] font-bold text-lime uppercase">
                   {scoreboard.status === "completed" ? "Final" : "Batting"}
                 </span>
               </p>
-              <div className="flex items-baseline gap-2.5 tabular-nums">
+              <div
+                key={scoreboard.lastSeq}
+                className="flex items-baseline gap-2.5 tabular-nums animate-score-pop"
+              >
                 <span className="font-broadcast text-5xl sm:text-6xl font-extrabold leading-none text-lime">
                   {scoreboard.runs}/{scoreboard.wickets}
                 </span>
-                <span className="font-mono text-sm text-white/70">
+                <span className="font-mono text-sm text-ink-muted">
                   ({scoreboard.overs} ov)
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-white/75 sm:text-right">
+          <div className="flex items-center gap-3 text-xs text-ink-secondary sm:text-right">
             <div>
-              <p className="font-mono uppercase text-[10px] text-white/55">
+              <p className="font-mono uppercase text-[10px] text-ink-muted">
                 Bowling
               </p>
               <p className="font-semibold text-white">{scoreboard.bowlingTeam}</p>
             </div>
-            <TeamCrest code={bowlingCode} size="sm" onDark />
+            <TeamCrest code={bowlingCode} size="sm" />
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-4 border-t border-white/15">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-4 border-t border-line">
           <div className="space-y-1">
             {scoreboard.result ? (
               <p className="text-sm sm:text-base font-bold text-amber">
@@ -127,15 +135,19 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
                 {scoreboard.ballsRemaining} balls
               </p>
             ) : (
-              <p className="text-sm font-semibold text-white/85">
+              <p className="text-sm font-semibold text-ink-secondary">
                 Simulated demo match · Innings {scoreboard.innings} in progress
               </p>
             )}
-            <p className="font-mono text-xs text-white/70 tabular-nums">
-              CRR {scoreboard.runRate}
-              {scoreboard.requiredRunRate !== null
-                ? ` · RRR ${scoreboard.requiredRunRate}`
-                : ""}
+            <p className="font-mono text-xs text-ink-muted tabular-nums">
+              CRR <span className="text-white">{scoreboard.runRate}</span>
+              {scoreboard.requiredRunRate !== null ? (
+                <>
+                  {" "}
+                  · RRR{" "}
+                  <span className="text-amber">{scoreboard.requiredRunRate}</span>
+                </>
+              ) : null}
               {scoreboard.partnership
                 ? ` · Partnership ${scoreboard.partnership.runs} (${scoreboard.partnership.balls})`
                 : ""}
@@ -150,7 +162,7 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
               {scoreboard.lastSixBalls.map((ball, idx) => (
                 <span
                   key={`${ball}-${idx}`}
-                  className={`inline-flex h-8 min-w-8 px-1.5 items-center justify-center rounded-sm font-mono text-xs tabular-nums ${getBallClass(
+                  className={`inline-flex h-8 min-w-8 px-1.5 items-center justify-center rounded-md font-mono text-xs tabular-nums ${getBallClass(
                     ball
                   )}`}
                 >
@@ -163,7 +175,7 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
       </div>
 
       {(activeBatters.length > 0 || currentBowler) && (
-        <div className="bg-black/20 px-5 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs font-mono text-white/80 tabular-nums">
+        <div className="border-t border-line bg-canvas/60 px-5 sm:px-7 py-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs font-mono text-ink-secondary tabular-nums">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
             {activeBatters.map((b) => (
               <span key={b.name}>
@@ -180,9 +192,11 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
               <strong className="text-white font-sans font-semibold">
                 {currentBowler.name}
               </strong>{" "}
-              {currentBowler.overs}-{currentBowler.runsConceded}-
-              {currentBowler.wickets}{" "}
-              <span className="text-white/60">
+              <span className="text-cyan">
+                {currentBowler.overs}-{currentBowler.runsConceded}-
+                {currentBowler.wickets}
+              </span>{" "}
+              <span className="text-ink-muted">
                 (econ {currentBowler.economy})
               </span>
             </span>

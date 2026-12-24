@@ -1,33 +1,25 @@
 @import "tailwindcss";
 
 @theme {
-  /* Core Krikbuzz Palette */
-  --color-cream: #f7f5ef;
-  --color-cream-dark: #eeeae0;
-  --color-white: #ffffff;
+  /* Krikbuzz Live — Dark Sports Broadcast Palette */
+  --color-canvas: #080d16;
+  --color-surface: #0f1724;
+  --color-surface-elevated: #162235;
+  --color-line: #1f2e44;
 
-  --color-green: #153d32;
-  --color-green-deep: #0d2922;
-  --color-green-soft: #e6efe9;
+  --color-lime: #b6f042;
+  --color-lime-dim: #9ad42a;
+  --color-cyan: #38bdf8;
+  --color-cyan-soft: #112a3d;
+  --color-coral: #ff6b4a;
+  --color-coral-soft: #2e1817;
+  --color-amber: #f5b942;
 
-  --color-lime: #b7e34a;
-  --color-lime-dim: #a0cc35;
+  --color-ink: #f4f7fb;
+  --color-ink-secondary: #b1bdd0;
+  --color-ink-muted: #7f90aa;
 
-  --color-coral: #ff713d;
-  --color-coral-soft: #fff0e9;
-
-  --color-amber: #f2b544;
-  --color-amber-soft: #fdf5e3;
-
-  --color-navy: #192c46;
-
-  /* Neutral Ink & Hairlines */
-  --color-ink: #202620;
-  --color-ink-secondary: #515950;
-  --color-ink-muted: #70786f;
-  --color-rule: #e2ddd2;
-
-  /* Font Families */
+  /* Typography */
   --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
@@ -35,7 +27,7 @@
 
 @layer base {
   html {
-    background-color: var(--color-cream);
+    background-color: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
     scroll-behavior: smooth;
@@ -44,11 +36,13 @@
 
   body {
     min-height: 100vh;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
     overflow-x: clip;
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-green);
+    outline: 2px solid var(--color-lime);
     outline-offset: 2px;
   }
 }
@@ -69,4 +63,50 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@keyframes pulseLive {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.25);
+  }
+}
+
+.animate-pulse-live {
+  animation: pulseLive 1.8s ease-in-out infinite;
+}
+
+@keyframes scorePop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.045);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-score-pop {
+  animation: scorePop 360ms ease-out;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 240ms ease-out;
 }
