@@ -32,6 +32,7 @@ export function createCricketDataService({
   let lastDigest = null;
   let inFlight = null;
   let pollTimer = null;
+  const squadCache = new Map();
 
   function buildPayload({ matches, fetchedAt, quota = null, stale = false, error = null }) {
     return {
@@ -240,10 +241,82 @@ export function createCricketDataService({
     }
   }
 
+  async function getMatchSquad(matchId) {
+    if (!isConfigured) {
+      return { configured: false, announced: false, squads: [], error: "CRICKET_API_NOT_CONFIGURED" };
+    }
+
+    const cached = squadCache.get(matchId);
+    if (cached && nowFn() < cached.expiresAt) {
+      return cached.payload;
+    }
+
+    const detail = await getMatchById(matchId);
+    const hasSquadFlag = Boolean(detail?.match?.capabilities?.providerFlags?.hasSquad);
+    if (!detail.match || !hasSquadFlag) {
+      const payload = {
+        configured: true,
+        announced: false,
+        squads: [],
+        message: "Squad has not been announced yet.",
+      };
+      squadCache.set(matchId, { expiresAt: nowFn() + cacheTtlMs * 5, payload });
+      return payload;
+    }
+
+    try {
+      const res = await client.getMatchSquad(matchId);
+      const rawSquads = Array.isArray(res?.data) ? res.data : [];
+      const squads = rawSquads
+        .filter((s) => s && typeof s === "object" && Array.isArray(s.players) && s.players.length > 0)
+        .map((s) => ({
+          teamName: String(s.teamName || "Team").trim(),
+          shortname: s.shortname ? String(s.shortname).trim() : null,
+          img:
+            typeof s.img === "string" && /^https?:\/\//i.test(s.img) && !s.img.includes("icon512.png")
+              ? s.img
+              : null,
+          players: s.players
+            .filter((p) => p && p.name)
+            .map((p) => ({
+              id: p.id ? String(p.id) : String(p.name),
+              name: String(p.name).trim(),
+              role: p.role ? String(p.role).trim() : null,
+              battingStyle: p.battingStyle ? String(p.battingStyle).trim() : null,
+              bowlingStyle: p.bowlingStyle ? String(p.bowlingStyle).trim() : null,
+              country: p.country ? String(p.country).trim() : null,
+              img:
+                typeof p.playerImg === "string" &&
+                /^https?:\/\//i.test(p.playerImg) &&
+                !p.playerImg.includes("icon512.png")
+                  ? p.playerImg
+                  : null,
+            })),
+        }));
+
+      const payload = {
+        configured: true,
+        announced: squads.length > 0,
+        squads,
+        message: squads.length > 0 ? null : "Squad has not been announced yet.",
+      };
+      squadCache.set(matchId, { expiresAt: nowFn() + cacheTtlMs * 5, payload });
+      return payload;
+    } catch {
+      return {
+        configured: true,
+        announced: false,
+        squads: [],
+        message: "Squad information is currently unavailable.",
+      };
+    }
+  }
+
   return {
     isConfigured,
     getMatches,
     getMatchById,
+    getMatchSquad,
     getCachedSnapshot,
     startPolling,
     stopPolling,

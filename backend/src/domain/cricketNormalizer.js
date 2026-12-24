@@ -29,8 +29,10 @@ export function classifyCricketMatch(raw) {
   }
 
   if (UPCOMING_RE.test(status) || (raw.matchStarted === false && raw.matchEnded === false)) {
-    // If provider reports scores despite matchStarted=false, treat as ambiguous UNKNOWN
-    if (hasScore && raw.matchStarted === false) return "UNKNOWN";
+    // Conflicting toss/active-play status or published scores despite matchStarted=false -> UNKNOWN
+    if (raw.matchStarted === false && (hasScore || ACTIVE_PLAY_RE.test(status))) {
+      return "UNKNOWN";
+    }
     return "UPCOMING";
   }
 

@@ -32,7 +32,7 @@ export function createPrismaDeliveryRepo(prisma) {
           });
 
           return delivery;
-        });
+        }, { maxWait: 10000, timeout: 15000 });
       } catch (err) {
         if (err?.code === "P2002") {
           throw new AppError(

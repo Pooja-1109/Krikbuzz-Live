@@ -3,10 +3,8 @@ import { Outlet, useLocation } from "react-router-dom";
 import { Footer } from "../components/Footer.jsx";
 import { MobileBottomNav } from "../components/MobileBottomNav.jsx";
 import { Navbar } from "../components/Navbar.jsx";
-import { useBackendHealth } from "../hooks/useBackendHealth.js";
 
 export function MainLayout() {
-  const apiHealth = useBackendHealth();
   const { pathname, hash } = useLocation();
 
   useEffect(() => {
@@ -22,11 +20,11 @@ export function MainLayout() {
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink">
-      <Navbar apiHealth={apiHealth} />
+      <Navbar />
       <main className="flex-1">
         <Outlet />
       </main>
-      <Footer apiHealth={apiHealth} />
+      <Footer />
       <MobileBottomNav />
     </div>
   );

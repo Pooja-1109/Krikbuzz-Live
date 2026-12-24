@@ -44,7 +44,9 @@ export function createGeminiProvider({
         });
 
         if (!response.ok) {
-          throw new Error(`Gemini API returned HTTP ${response.status}`);
+          const httpErr = new Error(`Gemini API returned HTTP ${response.status}`);
+          httpErr.httpStatus = response.status;
+          throw httpErr;
         }
 
         const data = await response.json();
@@ -62,10 +64,20 @@ export function createGeminiProvider({
           JSON.parse(text);
         }
 
-        return { text };
+        return { text, model, provider: "gemini" };
       } catch (err) {
         const wrapped = new Error(sanitizeProviderError(err?.message, apiKey));
-        wrapped.code = err?.name === "TimeoutError" ? "LLM_TIMEOUT" : "LLM_ERROR";
+        wrapped.httpStatus = err?.httpStatus ?? null;
+        wrapped.code =
+          err?.name === "TimeoutError"
+            ? "LLM_TIMEOUT"
+            : err?.httpStatus === 429
+              ? "LLM_QUOTA_EXCEEDED"
+              : err?.httpStatus === 503
+                ? "LLM_UNAVAILABLE"
+                : err?.httpStatus === 401 || err?.httpStatus === 403
+                  ? "LLM_AUTH_ERROR"
+                  : "LLM_ERROR";
         throw wrapped;
       }
     },

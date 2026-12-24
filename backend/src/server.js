@@ -89,7 +89,12 @@ const llm = createLlmProvider({
 });
 const predictionService = createPredictionService({ repos, simulator, bus });
 const chatService = createChatService({ repos, llm, bus });
-const commentaryService = createCommentaryService({ repos, llm, bus });
+const commentaryService = createCommentaryService({
+  repos,
+  llm,
+  bus,
+  aiEnabled: env.SIM_AI_COMMENTARY,
+});
 const cricketService = createCricketDataService({
   provider: env.CRICKET_DATA_PROVIDER,
   apiKey: env.CRICKET_API_KEY,

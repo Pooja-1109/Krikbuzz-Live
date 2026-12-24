@@ -1,25 +1,52 @@
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
 
+function friendlyNetworkError(err) {
+  const msg = String(err?.message || "");
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+    return new Error(
+      "Unable to reach the server right now. Please check that the backend is running and try again."
+    );
+  }
+  return err;
+}
+
 export async function fetchJson(endpoint, options = {}) {
   const { token, headers, ...rest } = options;
   const url = `${API_BASE}${endpoint}`;
 
-  const response = await fetch(url, {
-    headers: {
-      Accept: "application/json",
-      ...(rest.body ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...headers,
-    },
-    ...rest,
-  });
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+        ...(rest.body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...headers,
+      },
+      ...rest,
+    });
+  } catch (err) {
+    if (err.name === "AbortError") throw err;
+    throw friendlyNetworkError(err);
+  }
 
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
-    const error = new Error(
-      data?.error?.message || `Request failed with status ${response.status}`
-    );
+    const rawMessage = data?.error?.message;
+    let safeMessage;
+    if (!rawMessage) {
+      safeMessage =
+        response.status >= 500
+          ? "The server could not be reached or returned an unexpected error. Please verify the backend is running and try again."
+          : `Request failed (HTTP ${response.status}).`;
+    } else if (/cors origin/i.test(rawMessage)) {
+      safeMessage =
+        "Unable to connect from this app address. Please check server CORS configuration.";
+    } else {
+      safeMessage = rawMessage;
+    }
+    const error = new Error(safeMessage);
     error.status = response.status;
     error.code = data?.error?.code || "REQUEST_FAILED";
     throw error;
@@ -121,4 +148,37 @@ export function fetchRealCricketMatch(matchId, signal) {
   return fetchJson(`/api/cricket/matches/${encodeURIComponent(matchId)}`, {
     signal,
   });
+}
+
+export function fetchRealCricketInsights(signal) {
+  return fetchJson("/api/cricket/insights", { signal });
+}
+
+export function fetchRealCricketPrediction(matchId, signal) {
+  return fetchJson(`/api/cricket/matches/${encodeURIComponent(matchId)}/prediction`, {
+    signal,
+  });
+}
+
+export function fetchRealCricketAnalysis(matchId, signal) {
+  return fetchJson(`/api/cricket/matches/${encodeURIComponent(matchId)}/analysis`, {
+    signal,
+  });
+}
+
+export function fetchRealCricketSquad(matchId, signal) {
+  return fetchJson(`/api/cricket/matches/${encodeURIComponent(matchId)}/squad`, {
+    signal,
+  });
+}
+
+export function askRealMatchQuestion(matchId, question) {
+  return fetchJson(`/api/cricket/matches/${encodeURIComponent(matchId)}/ask`, {
+    method: "POST",
+    body: JSON.stringify({ question }),
+  });
+}
+
+export function fetchCricketNews(signal) {
+  return fetchJson("/api/news", { signal });
 }

@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { buildFactSheet } from "../domain/factSheet.js";
 import { isGrounded } from "../domain/grounding.js";
+import {
+  computeMatchPrediction,
+  extractMatchCalculations,
+} from "../domain/matchPrediction.js";
 import { ASK_RATE_LIMIT, createRateLimiter } from "../domain/rateLimiter.js";
 import { formatZodError } from "../middleware/validate.js";
 import { AppError } from "../utils/appError.js";
@@ -297,5 +301,297 @@ export function createAskService({
     return { answer: safeFallback };
   }
 
-  return { ask };
+  return { ask, askRealMatch };
+
+  async function askRealMatch({
+    matchId,
+    cricketService,
+    payload,
+    clientIp = "unknown",
+    now = Date.now(),
+  }) {
+    const parsed = askSchema.safeParse(payload ?? {});
+    if (!parsed.success) {
+      throw formatZodError(parsed.error);
+    }
+
+    const { question } = parsed.data;
+
+    if (!cricketService) {
+      throw new AppError(503, "CRICKET_API_UNAVAILABLE", "Match data provider is unavailable.");
+    }
+
+    const result = await cricketService.getMatchById(matchId);
+    if (!result.configured) {
+      throw new AppError(
+        503,
+        "CRICKET_API_NOT_CONFIGURED",
+        "Real cricket data provider is not configured."
+      );
+    }
+    if (!result.match) {
+      throw new AppError(404, "MATCH_NOT_FOUND", "Match information could not be found.");
+    }
+
+    const limitResult = rateLimiter.hit(`ask:${clientIp}`, now);
+    if (!limitResult.allowed) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil(limitResult.retryAfterMs / 1000)
+      );
+      const err = new AppError(
+        429,
+        "RATE_LIMITED",
+        `Ask rate limit exceeded. Try again in ${retryAfterSeconds}s.`
+      );
+      err.retryAfterSeconds = retryAfterSeconds;
+      throw err;
+    }
+
+    const match = result.match;
+    const calcs = extractMatchCalculations(match);
+    const prediction = computeMatchPrediction(match);
+    const { intent } = routeIntent(question, null);
+
+    const isBattingTeamQ = /\bwhich\s+team\s+is\s+batting|\bwho\s+is\s+batting\b/i.test(question);
+    const isFactorsQ = /\b(factor|factors|influence|turning\s+point|key\s+to\s+win|why\s+did)\b/i.test(question);
+    const isWicketsQ = /\bhow\s+many\s+wickets|\bwickets?\s+(?:have\s+)?fallen|\btotal\s+wickets\b/i.test(question);
+    const isMostRunsQ = /\bwho\s+has\s+scored\s+the\s+most|\btop\s+scorer|\bmost\s+runs\b/i.test(question);
+
+    const effectiveIntent = isBattingTeamQ
+      ? "batting_team"
+      : isFactorsQ
+        ? "factors"
+        : isWicketsQ
+          ? "wickets"
+          : isMostRunsQ
+            ? "top_scorer"
+            : intent;
+
+    if (effectiveIntent === "UNSUPPORTED") {
+      return {
+        answer: REFUSAL_ANSWER,
+        source: "unavailable",
+        aiStatus: "refused_unrelated",
+        model: null,
+      };
+    }
+
+    const scoreSummary = match.scores?.length
+      ? match.scores
+          .map((s, idx) => {
+            const label = s.inning || `Innings ${idx + 1}`;
+            const runs = s.runs ?? "—";
+            const wickets = s.wickets !== null && s.wickets !== undefined ? `/${s.wickets}` : "";
+            const overs = s.overs !== null && s.overs !== undefined ? ` in ${s.overs} overs` : "";
+            return `${label}: ${runs}${wickets}${overs}`;
+          })
+          .join("; ")
+      : null;
+
+    const realFactSheet = {
+      name: match.name,
+      teams: match.teams,
+      matchType: match.matchType,
+      classification: match.classification,
+      status: match.status,
+      venue: match.venue,
+      date: match.date,
+      dateTimeGMT: match.dateTimeGMT,
+      scores: match.scores,
+      calculations: {
+        battingTeam: calcs.battingTeam,
+        bowlingTeam: calcs.bowlingTeam,
+        target: calcs.target,
+        runsRequired: calcs.runsRequired,
+        ballsRemaining: calcs.ballsRemaining,
+        wicketsInHand: calcs.wicketsInHand,
+        currentRunRate: calcs.currentRunRate,
+        requiredRunRate: calcs.requiredRunRate,
+        totalWicketsFallen: calcs.totalWicketsFallen,
+      },
+      predictionFactors: prediction.factors,
+      unavailable: [
+        "topScorer",
+        "topWicketTaker",
+        "individualPlayerStats",
+        "currentBatters",
+        "currentBowler",
+        "ballByBallCommentary",
+        "partnerships",
+        "fallOfWickets",
+        "extrasBreakdown",
+      ],
+    };
+
+    function buildRealFallback() {
+      switch (effectiveIntent) {
+        case "score":
+          return {
+            answer: scoreSummary
+              ? `${match.name} — ${scoreSummary}. Status: ${match.status}.`
+              : `No score data is available yet for ${match.name}. Status: ${match.status}.`,
+            source: scoreSummary ? "calculated" : "unavailable",
+          };
+        case "status":
+          return {
+            answer: `Match status (${match.classification}): ${match.status}.`,
+            source: "calculated",
+          };
+        case "batting_team":
+        case "current_batters":
+          if (match.classification === "LIVE" && calcs.battingTeam) {
+            return {
+              answer: `${calcs.battingTeam} are currently listed as the latest batting innings (individual batters are not provided by the summary API).`,
+              source: "calculated",
+            };
+          }
+          if (match.classification === "COMPLETED") {
+            return {
+              answer: `This match is completed (${match.status}), so no team is currently batting.`,
+              source: "calculated",
+            };
+          }
+          return {
+            answer: "The active batting team and current batters are not provided by the current match summary API.",
+            source: "unavailable",
+          };
+        case "wickets":
+          if (!match.scores?.length) {
+            return {
+              answer: "No innings score data is available yet to count wickets fallen.",
+              source: "unavailable",
+            };
+          }
+          return {
+            answer:
+              match.scores
+                .map((s, idx) => `${s.inning || `Innings ${idx + 1}`}: ${s.wickets ?? "—"} wickets`)
+                .join("; ") +
+              ` (${calcs.totalWicketsFallen} total wickets fallen across recorded innings).`,
+            source: "calculated",
+          };
+        case "required_run_rate":
+          if (calcs.requiredRunRate !== null) {
+            return {
+              answer: `The required run rate is ${calcs.requiredRunRate.toFixed(2)} (${calcs.runsRequired} runs needed from ${calcs.ballsRemaining} balls to reach ${calcs.target}).`,
+              source: "calculated",
+            };
+          }
+          return {
+            answer:
+              match.classification === "COMPLETED"
+                ? `This match is completed (${match.status}), so required run rate no longer applies.`
+                : "Required run rate is unavailable because a live second-innings chase target is not available.",
+            source: "unavailable",
+          };
+        case "run_rate":
+          if (calcs.currentRunRate !== null) {
+            return {
+              answer: `Current run rate is ${calcs.currentRunRate.toFixed(2)}${calcs.requiredRunRate !== null ? ` (required run rate ${calcs.requiredRunRate.toFixed(2)})` : ""}.`,
+              source: "calculated",
+            };
+          }
+          return {
+            answer: "Run rate data is not available yet for this match.",
+            source: "unavailable",
+          };
+        case "factors":
+          if (prediction.factors?.length) {
+            return {
+              answer: `Key match factors: ${prediction.factors.join("; ")}. ${prediction.disclaimer}`,
+              source: "calculated",
+            };
+          }
+          return {
+            answer: `Limited summary data is available (${match.status}). Individual player stats, pitch conditions, and ball-by-ball details are not provided.`,
+            source: "unavailable",
+          };
+        case "top_scorer":
+        case "top_wicket_taker":
+        case "current_bowler":
+        case "boundaries":
+        case "extras":
+        case "partnerships":
+        case "fall_of_wickets":
+        case "per_over":
+          return {
+            answer:
+              "Individual player statistics, top scorers, wickets breakdown, and ball-by-ball details are not available from the current match summary provider.",
+            source: "unavailable",
+          };
+        case "target":
+          if (calcs.target !== null) {
+            return {
+              answer: `Target is ${calcs.target}${calcs.runsRequired !== null && calcs.ballsRemaining !== null ? ` (${calcs.runsRequired} required from ${calcs.ballsRemaining} balls)` : ""}.`,
+              source: "calculated",
+            };
+          }
+          return {
+            answer: "No target is available yet for this match.",
+            source: "unavailable",
+          };
+        default:
+          return { answer: REFUSAL_ANSWER, source: "unavailable" };
+      }
+    }
+
+    const fallback = buildRealFallback();
+
+    // Only call Gemini when genuine match facts support answering this question
+    const canUseGemini =
+      effectiveIntent === "status" ||
+      (effectiveIntent === "score" && Boolean(scoreSummary)) ||
+      (effectiveIntent === "wickets" && Boolean(scoreSummary)) ||
+      (effectiveIntent === "factors" && Boolean(scoreSummary || prediction.factors?.length)) ||
+      (effectiveIntent === "required_run_rate" && calcs.requiredRunRate !== null) ||
+      (effectiveIntent === "run_rate" && calcs.currentRunRate !== null) ||
+      (effectiveIntent === "target" && calcs.target !== null);
+
+    if (canUseGemini && llm && llm.name !== "none" && typeof llm.complete === "function") {
+      try {
+        const llmRes = await llm.complete({
+          system: [
+            SYSTEM_PROMPT,
+            "For summary-only provider matches, never invent players, top scorers, wickets breakdown, or active batting team.",
+            "Do not output any numbers that do not appear in the Fact Sheet.",
+          ].join(" "),
+          user: `Real Match Fact Sheet:\n${JSON.stringify(realFactSheet)}\n\n<question>\n${question}\n</question>`,
+          json: true,
+          timeoutMs: Math.max(timeoutMs, 8000),
+        });
+
+        const verdict = parseAskJson(llmRes?.text);
+        if (verdict?.answerable && verdict.answer) {
+          const sheetNums = new Set(
+            String(JSON.stringify(realFactSheet)).match(/\d+(?:\.\d+)?/g) || []
+          );
+          const ansNums = verdict.answer.match(/\d+(?:\.\d+)?/g) || [];
+          const allSupported = ansNums.every((n) => sheetNums.has(n));
+          if (allSupported) {
+            return {
+              answer: verdict.answer,
+              source: "gemini",
+              aiStatus: "live_gemini",
+              model: llmRes?.model || null,
+            };
+          }
+        }
+      } catch (err) {
+        return {
+          answer: fallback.answer,
+          source: "fallback",
+          aiStatus: err?.code === "LLM_QUOTA_EXCEEDED" ? "quota_exceeded" : "fallback_unavailable",
+          model: null,
+        };
+      }
+    }
+
+    return {
+      answer: fallback.answer,
+      source: fallback.source,
+      aiStatus: fallback.source === "unavailable" ? "data_unavailable" : "calculated_only",
+      model: null,
+    };
+  }
 }

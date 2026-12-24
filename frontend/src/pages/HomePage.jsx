@@ -1,57 +1,108 @@
-import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Sparkles,
+  Trophy,
+  TrendingUp,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import heroActionImg from "../assets/images/hero-action.webp";
+import heroStadiumImg from "../assets/images/hero-stadium.webp";
+import mcgStadiumImg from "../assets/images/stadium-mcg.webp";
+import { MatchPreviewModal } from "../components/MatchPreviewModal.jsx";
+import { NewsCard } from "../components/NewsCard.jsx";
 import { RealMatchCard } from "../components/RealMatchCard.jsx";
 import { SafeImage } from "../components/SafeImage.jsx";
 import { EmptyView, ErrorView, LoadingView } from "../components/StateViews.jsx";
-import { TeamCrest } from "../components/TeamCrest.jsx";
-import { fetchMatchDetail, fetchRealCricketMatches } from "../services/api.js";
+import {
+  UpcomingCardSkeleton,
+  UpcomingMatchCard,
+} from "../components/UpcomingMatchCard.jsx";
+import { computeRealMatchInsights } from "../domain/matchInsights.js";
+import {
+  fetchCricketNews,
+  fetchRealCricketInsights,
+  fetchRealCricketMatches,
+} from "../services/api.js";
 import { createLiveSocket } from "../services/liveSocket.js";
-import { HERO_SLIDES, SAMPLE_EDITORIAL } from "../services/previewMatches.js";
 
-function teamCode(name) {
-  const map = {
-    India: "IND",
-    Australia: "AUS",
-    England: "ENG",
-    "South Africa": "SA",
-    "New Zealand": "NZ",
-    Pakistan: "PAK",
-    "Sri Lanka": "SL",
-    "West Indies": "WI",
-  };
-  return map[name] || String(name || "TM").slice(0, 3).toUpperCase();
-}
-
-function getBallClass(ball) {
-  if (ball === "W" || String(ball).includes("+W")) {
-    return "bg-coral text-white font-bold";
-  }
-  if (ball === "6") return "bg-lime text-canvas font-bold";
-  if (ball === "4") return "bg-cyan text-canvas font-bold";
-  return "bg-surface-elevated text-ink-secondary";
-}
+const HERO_SLIDES = [
+  {
+    id: "real-scores",
+    eyebrow: "International & Domestic Cricket",
+    title: "Live scores, real results, zero noise.",
+    subtitle:
+      "Track verified match totals, upcoming schedules, completed results, and data-driven cricket insights in one sharp broadcast interface.",
+    image: heroActionImg,
+    alt: "International cricket match underway at The Gabba under clear skies",
+    ctaLabel: "View Live Scores",
+    ctaHref: "#live",
+    secondaryLabel: "Upcoming Schedule",
+    secondaryHref: "#upcoming",
+  },
+  {
+    id: "insights",
+    eyebrow: "Real Match Analytics",
+    title: "Insights built strictly from real scores.",
+    subtitle:
+      "Explore highest team totals, largest victories, and active tournaments computed directly from live CricketData feeds.",
+    image: heroStadiumImg,
+    alt: "Lord's Cricket Ground pavilion and green outfield",
+    ctaLabel: "Explore Insights",
+    ctaHref: "#insights",
+    secondaryLabel: "Recent Results",
+    secondaryHref: "#results",
+  },
+  {
+    id: "news",
+    eyebrow: "Cricket Coverage",
+    title: "Follow stories from trusted publishers.",
+    subtitle:
+      "Real headlines linked straight back to their original sources alongside grounded match Q&A on every fixture page.",
+    image: mcgStadiumImg,
+    alt: "Melbourne Cricket Ground exterior and light towers",
+    ctaLabel: "Read Cricket News",
+    ctaHref: "#news",
+    secondaryLabel: "View Results",
+    secondaryHref: "#results",
+  },
+];
 
 export function HomePage() {
   const [slideIdx, setSlideIdx] = useState(0);
-  const [selectedArticle, setSelectedArticle] = useState(null);
   const touchStartX = useRef(null);
 
-  // Real CricketData provider state (strictly separate from DEMO simulator!)
+  // Real CricketData state
   const [realData, setRealData] = useState({
     configured: true,
     lastUpdated: null,
     stale: false,
     error: null,
     grouped: { live: [], upcoming: [], completed: [], unknown: [] },
+    matches: [],
   });
   const [realLoading, setRealLoading] = useState(true);
   const [realError, setRealError] = useState("");
 
-  // Demo simulator state (always labelled DEMO)
-  const [demoScore, setDemoScore] = useState(null);
-  const [demoLoading, setDemoLoading] = useState(true);
-  const [demoError, setDemoError] = useState("");
+  // Real GNews state
+  const [newsState, setNewsState] = useState({
+    configured: false,
+    loading: true,
+    articles: [],
+    note: "",
+    error: null,
+    lastUpdated: null,
+  });
+
+  // Real Match Insights AI summary state
+  const [aiInsights, setAiInsights] = useState(null);
+
+  // Interactive Upcoming Match Preview modal state
+  const [previewMatch, setPreviewMatch] = useState(null);
+  const [previewFocusTeam, setPreviewFocusTeam] = useState(null);
 
   const loadRealMatches = useCallback(async (signal) => {
     setRealLoading(true);
@@ -64,35 +115,51 @@ export function HomePage() {
         stale: Boolean(data?.stale),
         error: data?.error || null,
         grouped: data?.grouped || { live: [], upcoming: [], completed: [], unknown: [] },
+        matches: Array.isArray(data?.matches) ? data.matches : [],
       });
     } catch (err) {
       if (err.name === "AbortError") return;
-      setRealError(err.message || "Unable to fetch real cricket matches.");
+      setRealError(err.message || "Unable to load live cricket matches.");
     } finally {
       if (!signal?.aborted) setRealLoading(false);
     }
   }, []);
 
-  const loadDemoMatch = useCallback(async (signal) => {
-    setDemoLoading(true);
-    setDemoError("");
+  const loadNews = useCallback(async (signal) => {
+    setNewsState((prev) => ({ ...prev, loading: true, error: null }));
     try {
-      const detail = await fetchMatchDetail("demo", signal);
-      setDemoScore(detail?.scoreboard || null);
+      const data = await fetchCricketNews(signal);
+      setNewsState({
+        configured: Boolean(data?.configured),
+        loading: false,
+        articles: Array.isArray(data?.articles) ? data.articles : [],
+        note: data?.note || "",
+        error: data?.error || null,
+        lastUpdated: data?.lastUpdated || null,
+      });
     } catch (err) {
       if (err.name === "AbortError") return;
-      setDemoError(err.message || "Could not load demo simulator match.");
-    } finally {
-      if (!signal?.aborted) setDemoLoading(false);
+      setNewsState({
+        configured: err.code !== "NEWS_API_NOT_CONFIGURED",
+        loading: false,
+        articles: [],
+        note: "GNews free plan articles may be delayed up to 12 hours.",
+        error: { code: err.code, message: err.message },
+        lastUpdated: null,
+      });
     }
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     loadRealMatches(controller.signal);
-    loadDemoMatch(controller.signal);
+    loadNews(controller.signal);
+    fetchRealCricketInsights(controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted && res?.summary) setAiInsights(res);
+      })
+      .catch(() => {});
 
-    // Subscribe to real provider WS updates (separate room from demo simulator!)
     const socket = createLiveSocket({
       matchId: "live-feed",
       getSince: () => null,
@@ -109,6 +176,7 @@ export function HomePage() {
             stale: Boolean(event.stale),
             error: event.error || null,
             grouped: event.grouped,
+            matches: Array.isArray(event.matches) ? event.matches : prev.matches,
           }));
         }
       },
@@ -119,7 +187,7 @@ export function HomePage() {
       controller.abort();
       socket.close();
     };
-  }, [loadRealMatches, loadDemoMatch]);
+  }, [loadRealMatches, loadNews]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -127,6 +195,11 @@ export function HomePage() {
     }, 7000);
     return () => clearInterval(timer);
   }, []);
+
+  const insights = useMemo(
+    () => computeRealMatchInsights(realData.matches),
+    [realData.matches]
+  );
 
   function prevSlide() {
     setSlideIdx((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
@@ -165,7 +238,7 @@ export function HomePage() {
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          <div className="relative h-[380px] sm:h-[440px] lg:h-[480px] w-full">
+          <div className="relative h-[340px] sm:h-[420px] lg:h-[460px] w-full">
             {HERO_SLIDES.map((slide, idx) => (
               <SafeImage
                 key={slide.id}
@@ -178,69 +251,36 @@ export function HomePage() {
               />
             ))}
             <div className="absolute inset-0 bg-gradient-to-t from-canvas via-canvas/55 to-canvas/10" />
-            <div className="absolute inset-0 bg-gradient-to-r from-canvas/80 via-canvas/30 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-r from-canvas/85 via-canvas/35 to-transparent" />
           </div>
 
-          <div className="absolute inset-x-0 bottom-0 p-5 sm:p-9 md:px-16 lg:p-11 lg:px-16 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
+          <div className="absolute inset-x-0 bottom-0 p-5 sm:p-9 md:px-16 lg:p-11 lg:px-16 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5">
             <div className="max-w-2xl space-y-3 animate-fade-in" key={activeSlide.id}>
-              <div className="inline-flex items-center gap-2 rounded-full bg-canvas/80 border border-line px-3 py-1">
-                {activeSlide.useLiveScore && (
-                  <span className="h-2 w-2 rounded-full bg-lime animate-pulse-live" />
-                )}
-                <span className="font-mono text-[11px] font-semibold tracking-wider text-lime uppercase">
-                  {activeSlide.eyebrow}
-                </span>
-              </div>
-
+              <span className="inline-flex items-center gap-2 rounded-full bg-canvas/80 border border-line px-3 py-1 font-mono text-[11px] font-semibold tracking-wider text-lime uppercase">
+                {activeSlide.eyebrow}
+              </span>
               <h1 className="font-broadcast text-4xl sm:text-5xl lg:text-6xl font-extrabold leading-[0.95] text-white uppercase">
                 {activeSlide.title}
               </h1>
               <p className="text-sm sm:text-base text-ink-secondary max-w-lg leading-relaxed">
                 {activeSlide.subtitle}
               </p>
-
               <div className="pt-1 flex flex-wrap items-center gap-3">
-                <Link
-                  to={activeSlide.ctaTo}
+                <a
+                  href={activeSlide.ctaHref}
                   className="inline-flex items-center gap-2 rounded-lg bg-lime px-5 py-2.5 text-sm font-bold text-canvas transition-colors hover:bg-lime-dim"
                 >
                   {activeSlide.ctaLabel}
                   <ArrowRight className="h-4 w-4" />
-                </Link>
+                </a>
                 <a
-                  href={activeSlide.secondaryTo}
+                  href={activeSlide.secondaryHref}
                   className="inline-flex items-center rounded-lg border border-white/20 bg-canvas/70 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:border-cyan hover:text-cyan"
                 >
                   {activeSlide.secondaryLabel}
                 </a>
               </div>
             </div>
-
-            {/* Compact DEMO simulator overlay on Slide 1 (explicitly marked DEMO) */}
-            {activeSlide.useLiveScore && demoScore && (
-              <Link
-                to="/matches/demo"
-                className="hidden sm:block shrink-0 rounded-xl border border-line bg-canvas/90 p-4 min-w-[250px] hover:border-lime transition-colors"
-              >
-                <div className="flex items-center justify-between gap-2 text-[11px] font-mono mb-2">
-                  <span className="inline-flex items-center gap-1.5 font-bold text-amber">
-                    DEMO SIMULATOR
-                  </span>
-                  <span className="text-ink-muted">Inn {demoScore.innings}</span>
-                </div>
-                <p className="text-sm font-semibold text-white">
-                  {demoScore.battingTeam} vs {demoScore.bowlingTeam}
-                </p>
-                <p className="mt-1 flex items-baseline gap-2 tabular-nums">
-                  <span className="font-broadcast text-3xl font-extrabold text-lime leading-none">
-                    {demoScore.runs}/{demoScore.wickets}
-                  </span>
-                  <span className="font-mono text-xs text-ink-muted">
-                    ({demoScore.overs} ov)
-                  </span>
-                </p>
-              </Link>
-            )}
           </div>
 
           <button
@@ -277,17 +317,17 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* B. REAL Live Matches (from CricketData/CricAPI ONLY — never mixed with simulator!) */}
-      <section id="matches" className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-10 space-y-5 scroll-mt-20">
+      {/* B. Live Matches (strictly real CricketData LIVE matches) */}
+      <section
+        id="live"
+        className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-10 space-y-5 scroll-mt-20"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
           <div className="flex items-center gap-2.5">
             <span className="h-2.5 w-2.5 rounded-full bg-lime animate-pulse-live" />
             <h2 className="font-broadcast text-2xl sm:text-3xl font-extrabold text-white uppercase">
               Live Matches
             </h2>
-            <span className="rounded-sm bg-surface-elevated border border-line px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan uppercase">
-              CricketData
-            </span>
           </div>
 
           <div className="flex items-center gap-3 text-xs font-mono text-ink-muted">
@@ -313,12 +353,19 @@ export function HomePage() {
         </div>
 
         {realLoading ? (
-          <LoadingView message="Fetching live cricket matches..." />
+          <div className="space-y-8">
+            <LoadingView message="Loading live cricket matches..." />
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <UpcomingCardSkeleton />
+              <UpcomingCardSkeleton />
+              <UpcomingCardSkeleton />
+            </div>
+          </div>
         ) : realError ? (
           <ErrorView message={realError} onRetry={() => loadRealMatches()} />
         ) : !realData.configured ? (
           <ErrorView
-            message="Real cricket API is not configured on the backend."
+            message="Live cricket data is currently unavailable."
             onRetry={() => loadRealMatches()}
           />
         ) : (
@@ -335,7 +382,7 @@ export function HomePage() {
             {liveMatches.length === 0 ? (
               <EmptyView
                 title="No live matches right now."
-                message="Only confirmed in-progress matches from CricketData appear here. Check upcoming and completed matches below, or try the Demo Simulator."
+                message="Only confirmed in-progress matches appear here. Browse upcoming fixtures and recent results below."
               />
             ) : (
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -345,12 +392,12 @@ export function HomePage() {
               </div>
             )}
 
-            {/* Upcoming Real Matches */}
-            <div className="pt-6 space-y-4">
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="font-broadcast text-2xl font-extrabold text-white uppercase">
+            {/* C. Upcoming Matches */}
+            <div id="upcoming" className="pt-8 space-y-4 scroll-mt-20">
+              <div className="flex items-baseline justify-between gap-2 border-b border-line pb-3">
+                <h2 className="font-broadcast text-2xl sm:text-3xl font-extrabold text-white uppercase">
                   Upcoming Matches
-                </h3>
+                </h2>
                 <span className="font-mono text-xs text-ink-muted">
                   {upcomingMatches.length} scheduled
                 </span>
@@ -358,24 +405,35 @@ export function HomePage() {
 
               {upcomingMatches.length === 0 ? (
                 <EmptyView
-                  title="No upcoming matches returned"
-                  message="The provider did not return upcoming fixtures in this window."
+                  title="No upcoming matches available right now."
+                  message="Scheduled fixtures will appear here when published by the provider."
                 />
               ) : (
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                  {upcomingMatches.slice(0, 8).map((m) => (
-                    <RealMatchCard key={m.id} match={m} />
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  {upcomingMatches.slice(0, 9).map((m) => (
+                    <UpcomingMatchCard
+                      key={m.id}
+                      match={m}
+                      onSelect={(selected) => {
+                        setPreviewFocusTeam(null);
+                        setPreviewMatch(selected);
+                      }}
+                      onTeamClick={(selected, teamName) => {
+                        setPreviewFocusTeam(teamName);
+                        setPreviewMatch(selected);
+                      }}
+                    />
                   ))}
                 </div>
               )}
             </div>
 
-            {/* Completed Real Matches */}
-            <div className="pt-6 space-y-4">
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="font-broadcast text-2xl font-extrabold text-white uppercase">
-                  Completed Matches
-                </h3>
+            {/* D. Completed Matches */}
+            <div id="results" className="pt-8 space-y-4 scroll-mt-20">
+              <div className="flex items-baseline justify-between gap-2 border-b border-line pb-3">
+                <h2 className="font-broadcast text-2xl sm:text-3xl font-extrabold text-white uppercase">
+                  Completed Results
+                </h2>
                 <span className="font-mono text-xs text-ink-muted">
                   {completedMatches.length} recent
                 </span>
@@ -383,8 +441,8 @@ export function HomePage() {
 
               {completedMatches.length === 0 ? (
                 <EmptyView
-                  title="No completed matches returned"
-                  message="Recent results from CricketData will appear here."
+                  title="No completed results available."
+                  message="Recent match results will appear here once finalized."
                 />
               ) : (
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -398,196 +456,204 @@ export function HomePage() {
         )}
       </section>
 
-      {/* C. Clearly Separated DEMO Simulator Practice Match */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-12">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
-          <div className="flex items-center gap-2.5">
-            <span className="rounded-sm bg-amber px-2 py-0.5 font-mono text-[10px] font-bold text-canvas uppercase">
-              Demo
-            </span>
-            <h2 className="font-broadcast text-2xl sm:text-3xl font-extrabold text-white uppercase">
-              Interactive Match Simulator
-            </h2>
-          </div>
-          <span className="font-mono text-xs text-ink-muted">
-            Simulated practice match (not real-world data)
-          </span>
-        </div>
-
-        {demoLoading ? (
-          <LoadingView message="Loading demo simulator..." />
-        ) : demoError ? (
-          <ErrorView message={demoError} onRetry={() => loadDemoMatch()} />
-        ) : demoScore ? (
-          <Link
-            to="/matches/demo"
-            className="group block rounded-2xl border border-amber/35 bg-surface p-5 sm:p-6 transition-colors hover:border-lime"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-              <span className="font-mono text-xs font-bold text-amber uppercase">
-                DEMO · {demoScore.teamA} vs {demoScore.teamB} · Practice Match
-              </span>
-              <span className="font-mono text-xs text-ink-muted">
-                Innings {demoScore.innings} · Cycle {demoScore.cycle}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div className="flex items-center gap-3.5">
-                <TeamCrest code={teamCode(demoScore.battingTeam)} size="lg" />
-                <div>
-                  <p className="text-sm font-medium text-ink-secondary">
-                    {demoScore.battingTeam} (Batting)
-                  </p>
-                  <p className="flex items-baseline gap-2 tabular-nums">
-                    <span className="font-broadcast text-4xl font-extrabold text-lime leading-none">
-                      {demoScore.runs}/{demoScore.wickets}
-                    </span>
-                    <span className="font-mono text-xs text-ink-muted">
-                      ({demoScore.overs} ov)
-                    </span>
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3.5">
-                <TeamCrest code={teamCode(demoScore.bowlingTeam)} size="lg" />
-                <div>
-                  <p className="text-sm font-medium text-ink-secondary">
-                    {demoScore.bowlingTeam} (Bowling)
-                  </p>
-                  <p className="font-mono text-xs text-ink-muted mt-1">
-                    CRR {demoScore.runRate}
-                    {demoScore.requiredRunRate !== null
-                      ? ` · RRR ${demoScore.requiredRunRate}`
-                      : ""}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 pt-4 border-t border-line flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-1.5">
-                {(demoScore.lastSixBalls || []).map((ball, idx) => (
-                  <span
-                    key={`${ball}-${idx}`}
-                    className={`inline-flex h-7 min-w-7 px-1.5 items-center justify-center rounded-sm font-mono text-[11px] tabular-nums ${getBallClass(
-                      ball
-                    )}`}
-                  >
-                    {ball}
-                  </span>
-                ))}
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-lg bg-surface-elevated px-3 py-1.5 text-xs font-bold text-lime group-hover:bg-lime group-hover:text-canvas transition-colors">
-                Open Demo Match Centre
-                <ArrowRight className="h-3.5 w-3.5" />
-              </span>
-            </div>
-          </Link>
-        ) : null}
-      </section>
-
-      {/* D. Sample Editorial & Insights */}
+      {/* E. Featured & Insights (100% derived from real CricketData matches!) */}
       <section
-        id="news"
-        className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14 space-y-6 scroll-mt-20"
+        id="insights"
+        className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-12 space-y-5 scroll-mt-20"
       >
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-4">
           <h2 className="font-broadcast text-2xl sm:text-3xl font-extrabold text-white uppercase">
             Featured &amp; Insights
           </h2>
-          <span className="font-mono text-[11px] text-amber uppercase">
-            Sample Editorial (no external news API)
+          <span className="font-mono text-[11px] text-cyan uppercase">
+            Computed from live match data
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-          {SAMPLE_EDITORIAL.map((article) => (
-            <article
-              key={article.id}
-              className="group flex flex-col overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-cyan/60"
-            >
-              <div className="relative aspect-[16/10] w-full overflow-hidden bg-surface-elevated">
-                <SafeImage
-                  src={article.image}
-                  alt={article.alt}
-                  className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
-                />
-                <span className="absolute top-3 left-3 rounded-sm bg-canvas/85 px-2 py-0.5 font-mono text-[10px] font-bold text-amber uppercase">
-                  {article.tag}
-                </span>
+        {aiInsights?.summary && (
+          <div className="relative overflow-hidden rounded-2xl border border-cyan/30 bg-gradient-to-r from-[#112747] via-[#10223d] to-[#0f263c] px-5 py-4 sm:px-6 sm:py-5 shadow-[0_10px_26px_rgba(3,9,20,0.4)]">
+            <div
+              className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-lime to-cyan"
+              aria-hidden="true"
+            />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-cyan font-semibold">
+                  Today&apos;s Cricket Slate Brief
+                </p>
+                <p className="text-sm text-white leading-relaxed">
+                  {aiInsights.summary}
+                </p>
               </div>
-              <div className="flex flex-1 flex-col justify-between p-5 gap-4">
-                <div className="space-y-2">
-                  <p className="font-mono text-[11px] text-ink-muted">
-                    {article.date}
-                  </p>
-                  <h3 className="text-base font-bold text-white leading-snug">
-                    {article.title}
-                  </h3>
-                  <p className="text-xs text-ink-secondary leading-relaxed">
-                    {article.excerpt}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedArticle(article)}
-                  className="inline-flex items-center gap-1.5 w-fit text-xs font-semibold text-cyan hover:text-lime transition-colors"
-                >
-                  Read more
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      {selectedArticle && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="editorial-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-4 backdrop-blur-xs"
-          onClick={() => setSelectedArticle(null)}
-        >
-          <div
-            className="w-full max-w-lg overflow-hidden rounded-2xl border border-line bg-surface animate-fade-in"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="relative aspect-[16/9] w-full">
-              <SafeImage
-                src={selectedArticle.image}
-                alt={selectedArticle.alt}
-                className="h-full w-full"
-              />
-              <button
-                type="button"
-                onClick={() => setSelectedArticle(null)}
-                aria-label="Close article"
-                className="absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-canvas/85 text-white hover:text-lime"
+              <span
+                className={`shrink-0 inline-flex items-center gap-1 self-start sm:self-center rounded-full px-3 py-1 font-mono text-[10px] uppercase font-bold ${
+                  aiInsights.aiSource === "gemini"
+                    ? "bg-lime text-canvas shadow-[0_4px_12px_rgba(182,240,66,0.25)]"
+                    : "bg-surface-elevated text-ink-muted border border-line"
+                }`}
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="p-6 space-y-3">
-              <p className="font-mono text-[11px] font-semibold text-amber uppercase">
-                {selectedArticle.tag} · {selectedArticle.date}
-              </p>
-              <h3
-                id="editorial-modal-title"
-                className="text-xl font-bold text-white leading-tight"
-              >
-                {selectedArticle.title}
-              </h3>
-              <p className="text-sm text-ink-secondary leading-relaxed">
-                {selectedArticle.body}
-              </p>
+                {aiInsights.aiSource === "gemini" && (
+                  <Sparkles className="h-3 w-3" />
+                )}
+                {aiInsights.aiSource === "gemini"
+                  ? "Gemini analysis"
+                  : aiInsights.aiErrorCode === "quota_exceeded"
+                    ? "Fallback (quota)"
+                    : "Computed summary"}
+              </span>
             </div>
           </div>
+        )}
+
+        {!insights.hasData ? (
+          <EmptyView
+            title="No insights available yet."
+            message="Match trends, highest totals, and active series appear automatically once match data is loaded."
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            {insights.highestTotal ? (
+              <Link
+                to={`/live/${encodeURIComponent(insights.highestTotal.matchId)}`}
+                className="group relative overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-[#122a42] to-surface p-5 space-y-3 hover:-translate-y-0.5 hover:border-lime/70 transition-all duration-300 shadow-[0_8px_24px_rgba(3,9,20,0.35)]"
+              >
+                <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-lime to-lime/30" />
+                <div className="flex items-center gap-2 text-xs font-mono text-lime uppercase font-semibold">
+                  <TrendingUp className="h-4 w-4" />
+                  Highest Team Total
+                </div>
+                <p className="font-broadcast text-5xl font-extrabold text-white tabular-nums leading-none">
+                  {insights.highestTotal.runs}
+                  {insights.highestTotal.wickets !== null
+                    ? `/${insights.highestTotal.wickets}`
+                    : ""}
+                </p>
+                <div className="space-y-1 text-xs">
+                  <p className="font-semibold text-ink-secondary">
+                    {insights.highestTotal.inning}
+                    {insights.highestTotal.overs !== null
+                      ? ` (${insights.highestTotal.overs} ov)`
+                      : ""}
+                  </p>
+                  <p className="text-ink-muted line-clamp-2">
+                    {insights.highestTotal.matchName}
+                  </p>
+                </div>
+              </Link>
+            ) : null}
+
+            {insights.biggestRunWin ? (
+              <Link
+                to={`/live/${encodeURIComponent(insights.biggestRunWin.matchId)}`}
+                className="group relative overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-[#112847] to-surface p-5 space-y-3 hover:-translate-y-0.5 hover:border-cyan/70 transition-all duration-300 shadow-[0_8px_24px_rgba(3,9,20,0.35)]"
+              >
+                <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-cyan to-cyan/30" />
+                <div className="flex items-center gap-2 text-xs font-mono text-cyan uppercase font-semibold">
+                  <Trophy className="h-4 w-4" />
+                  Biggest Run Victory
+                </div>
+                <p className="font-broadcast text-5xl font-extrabold text-white tabular-nums leading-none">
+                  {insights.biggestRunWin.margin}{" "}
+                  <span className="text-2xl text-cyan uppercase">runs</span>
+                </p>
+                <div className="space-y-1 text-xs">
+                  <p className="font-semibold text-amber">
+                    {insights.biggestRunWin.status}
+                  </p>
+                  <p className="text-ink-muted line-clamp-2">
+                    {insights.biggestRunWin.matchName}
+                  </p>
+                </div>
+              </Link>
+            ) : null}
+
+            <div className="relative overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-[#15243e] to-surface p-5 space-y-3 shadow-[0_8px_24px_rgba(3,9,20,0.35)]">
+              <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-amber to-amber/30" />
+              <p className="text-xs font-mono text-amber uppercase font-semibold">
+                Active Tournaments
+              </p>
+              {insights.topSeries.length === 0 ? (
+                <p className="text-xs text-ink-muted">No series data available.</p>
+              ) : (
+                <ul className="divide-y divide-line text-xs">
+                  {insights.topSeries.map((series) => (
+                    <li
+                      key={series.name}
+                      className="flex items-center justify-between gap-2 py-2"
+                    >
+                      <span className="text-ink-secondary truncate">
+                        {series.name}
+                      </span>
+                      <span className="font-mono font-bold text-lime shrink-0 tabular-nums">
+                        {series.count} match{series.count === 1 ? "" : "es"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* F. Real Cricket News (GNews API — ZERO fake headlines!) */}
+      <section
+        id="news"
+        className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14 space-y-5 scroll-mt-20"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line pb-4">
+          <div className="space-y-1">
+            <h2 className="font-broadcast text-2xl sm:text-3xl font-extrabold text-white uppercase">
+              Cricket News
+            </h2>
+            {newsState.configured && (
+              <p className="font-mono text-[11px] text-ink-muted">
+                Source: GNews free plan · Articles may be delayed up to 12 hours (not breaking news)
+              </p>
+            )}
+          </div>
+          <Link
+            to="/news"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-lime hover:text-cyan transition-colors"
+          >
+            View all news
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
         </div>
-      )}
+
+        {newsState.loading ? (
+          <LoadingView message="Loading cricket news..." />
+        ) : !newsState.configured ? (
+          <EmptyView
+            title="No cricket news available right now."
+            message="Real publisher headlines will appear here once a cricket news feed is connected."
+          />
+        ) : newsState.error && newsState.articles.length === 0 ? (
+          <ErrorView
+            message={newsState.error.message || "Unable to load cricket news right now."}
+            onRetry={() => loadNews()}
+          />
+        ) : newsState.articles.length === 0 ? (
+          <EmptyView
+            title="No cricket news available right now."
+            message="Check back later for newly published headlines from cricket sources."
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            {newsState.articles.slice(0, 6).map((article) => (
+              <NewsCard key={article.id} article={article} />
+            ))}
+          </div>
+        )}
+      </section>
+      <MatchPreviewModal
+        match={previewMatch}
+        focusTeam={previewFocusTeam}
+        onClose={() => {
+          setPreviewMatch(null);
+          setPreviewFocusTeam(null);
+        }}
+      />
     </div>
   );
 }

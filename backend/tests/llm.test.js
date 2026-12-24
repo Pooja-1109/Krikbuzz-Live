@@ -43,7 +43,11 @@ describe("LLM Provider Adapter", () => {
       timeoutMs: 1500,
     });
 
-    expect(res).toEqual({ text: '{"allowed":true,"category":"clean"}' });
+    expect(res).toEqual({
+      text: '{"allowed":true,"category":"clean"}',
+      model: "gemini-2.0-flash",
+      provider: "gemini",
+    });
     expect(seenUrl).not.toContain("secret-gem-key");
     expect(seenOptions.headers["x-goog-api-key"]).toBe("secret-gem-key");
     expect(JSON.parse(seenOptions.body).generationConfig.responseMimeType).toBe(

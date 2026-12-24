@@ -1,18 +1,18 @@
-import { CalendarDays, Home, Radio, Sparkles } from "lucide-react";
+import { CalendarDays, Home, Newspaper, Radio } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 
 export function MobileBottomNav() {
-  const { pathname, hash, search } = useLocation();
+  const { pathname, hash } = useLocation();
   const isHome = pathname === "/" && !hash;
-  const isSchedule = pathname === "/" && hash === "#matches";
-  const isAsk = pathname.startsWith("/matches/") && search.includes("tab=ask");
-  const isLive = pathname.startsWith("/matches/") && !isAsk;
+  const isLive = hash === "#live" || pathname.startsWith("/live/");
+  const isSchedule = hash === "#upcoming" || hash === "#results";
+  const isNews = pathname === "/news" || hash === "#news";
 
   const items = [
     { label: "Home", to: "/", icon: Home, active: isHome },
-    { label: "Live", to: "/matches/demo", icon: Radio, active: isLive },
-    { label: "Schedule", to: "/#matches", icon: CalendarDays, active: isSchedule },
-    { label: "AI", to: "/matches/demo?tab=ask", icon: Sparkles, active: isAsk },
+    { label: "Live", to: "/#live", icon: Radio, active: isLive },
+    { label: "Schedule", to: "/#upcoming", icon: CalendarDays, active: isSchedule },
+    { label: "News", to: "/news", icon: Newspaper, active: isNews },
   ];
 
   return (

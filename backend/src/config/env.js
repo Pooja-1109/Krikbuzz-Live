@@ -41,6 +41,10 @@ export const envSchema = z.object({
     .default("none"),
   LLM_API_KEY: optionalNonEmpty,
   LLM_MODEL: optionalNonEmpty,
+  SIM_AI_COMMENTARY: z.preprocess(
+    (v) => v === true || v === "true" || v === "1",
+    z.boolean()
+  ).default(false),
 
   REDIS_URL: optionalNonEmpty,
 
@@ -58,7 +62,29 @@ export const envSchema = z.object({
     .default("https://api.cricapi.com/v1"),
   CRICKET_CACHE_TTL_MS: z.coerce.number().int().min(15_000).max(3_600_000).default(120_000),
   CRICKET_POLL_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(0),
+
+  NEWS_API_PROVIDER: z
+    .enum(["gnews", "none"])
+    .default("gnews"),
+  NEWS_API_KEY: optionalNonEmpty,
+  NEWS_API_BASE_URL: z
+    .string()
+    .trim()
+    .min(1)
+    .default("https://gnews.io/api/v4"),
+  NEWS_CACHE_TTL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(1_800_000),
 });
+
+const DEV_DEFAULT_ORIGINS = [
+  "http://localhost:5173",
+  "http://localhost:5174",
+  "http://127.0.0.1:5173",
+  "http://127.0.0.1:5174",
+];
+
+function normalizeOrigin(origin) {
+  return String(origin || "").trim().replace(/\/+$/, "");
+}
 
 export function parseEnv(rawEnv = process.env) {
   const parsed = envSchema.safeParse(rawEnv);
@@ -67,9 +93,17 @@ export function parseEnv(rawEnv = process.env) {
     return { success: false, error: parsed.error };
   }
 
-  const allowedOrigins = parsed.data.CORS_ORIGIN.split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean);
+  const configuredOrigins = parsed.data.CORS_ORIGIN.split(",")
+    .map(normalizeOrigin)
+    .filter((o) => o && o !== "*");
+
+  const allowedOrigins = [
+    ...new Set(
+      parsed.data.NODE_ENV === "development"
+        ? [...configuredOrigins, ...DEV_DEFAULT_ORIGINS]
+        : configuredOrigins
+    ),
+  ];
 
   const adminEmails = parsed.data.ADMIN_EMAILS.split(",")
     .map((email) => email.trim().toLowerCase())

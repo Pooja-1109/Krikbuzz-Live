@@ -78,6 +78,9 @@ describe("Environment validation (Zod)", () => {
     expect(result.data.allowedOrigins).toEqual([
       "http://localhost:5173",
       "https://example.com",
+      "http://localhost:5174",
+      "http://127.0.0.1:5173",
+      "http://127.0.0.1:5174",
     ]);
     expect(result.data.adminEmails).toEqual([
       "admin@example.com",

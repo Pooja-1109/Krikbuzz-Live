@@ -140,5 +140,8 @@ export function createCricketDataClient({
     getMatchInfo(id) {
       return request("match_info", { id });
     },
+    getMatchSquad(id) {
+      return request("match_squad", { id });
+    },
   };
 }

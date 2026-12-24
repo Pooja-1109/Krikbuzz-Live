@@ -37,6 +37,7 @@ export function createCommentaryService({
   repos,
   llm = null,
   bus = null,
+  aiEnabled = true,
   concurrency = COMMENTARY_CONCURRENCY,
   maxQueueSize = MAX_PENDING_COMMENTARY_JOBS,
   timeoutMs = COMMENTARY_TIMEOUT_MS,
@@ -80,7 +81,7 @@ export function createCommentaryService({
   }
 
   async function generateForBall(ballEvent) {
-    if (llm && typeof llm.complete === "function") {
+    if (aiEnabled && llm && typeof llm.complete === "function") {
       try {
         const input = buildCommentaryInput(ballEvent);
         const result = await callWithTimeout(

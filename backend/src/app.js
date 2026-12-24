@@ -10,7 +10,9 @@ import { createAuthService } from "./services/authService.js";
 import { createChatService } from "./services/chatService.js";
 import { createCricketDataService } from "./services/cricketData/service.js";
 import { createLlmProvider } from "./services/llm/provider.js";
+import { createNewsService } from "./services/news/service.js";
 import { createPredictionService } from "./services/predictionService.js";
+import { createRealMatchAiService } from "./services/realMatchAiService.js";
 import { AppError } from "./utils/appError.js";
 
 export function createApp({
@@ -22,6 +24,8 @@ export function createApp({
   chatService = null,
   askService = null,
   cricketService = null,
+  newsService = null,
+  realMatchAiService = null,
   authConfig = {},
 } = {}) {
   const app = express();
@@ -66,18 +70,41 @@ export function createApp({
       pollIntervalMs: env.CRICKET_POLL_INTERVAL_MS,
       bus,
     });
+  app.locals.newsService =
+    newsService ??
+    createNewsService({
+      provider: env.NEWS_API_PROVIDER,
+      apiKey: env.NEWS_API_KEY,
+      baseUrl: env.NEWS_API_BASE_URL,
+      cacheTtlMs: env.NEWS_CACHE_TTL_MS,
+    });
+  app.locals.realMatchAiService =
+    realMatchAiService ?? createRealMatchAiService({ llm: resolvedLlm });
 
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || env.allowedOrigins.includes(origin)) {
+        const clean = origin ? origin.replace(/\/+$/, "") : "";
+        const allowList =
+          env.NODE_ENV === "test"
+            ? [
+                ...new Set([
+                  ...env.allowedOrigins,
+                  "http://localhost:5173",
+                  "http://localhost:5174",
+                ]),
+              ]
+            : env.allowedOrigins;
+        if (!clean || allowList.includes(clean)) {
           return callback(null, true);
         }
         return callback(
-          new AppError(403, "FORBIDDEN", `CORS origin not allowed: ${origin}`)
+          new AppError(403, "FORBIDDEN", "This origin is not permitted to access the API.")
         );
       },
       credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization"],
     })
   );
 

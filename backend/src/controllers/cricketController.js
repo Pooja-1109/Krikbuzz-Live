@@ -58,3 +58,94 @@ export async function getRealCricketMatch(req, res, next) {
     next(err);
   }
 }
+
+export async function getRealCricketPrediction(req, res, next) {
+  try {
+    const aiService = req.app.locals.realMatchAiService;
+    if (!aiService) {
+      throw new AppError(503, "AI_UNAVAILABLE", "Prediction service is not initialized");
+    }
+    const result = await getService(req).getMatchById(req.params.id);
+    if (!result.configured) {
+      throw new AppError(503, "CRICKET_API_NOT_CONFIGURED", "Real cricket data provider is not configured");
+    }
+    if (!result.match) {
+      throw new AppError(404, "MATCH_NOT_FOUND", `Real cricket match '${req.params.id}' was not found`);
+    }
+    const prediction = await aiService.getPrediction(result.match);
+    res.status(200).json(prediction);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getRealCricketAnalysis(req, res, next) {
+  try {
+    const aiService = req.app.locals.realMatchAiService;
+    if (!aiService) {
+      throw new AppError(503, "AI_UNAVAILABLE", "Match analysis service is not initialized");
+    }
+    const result = await getService(req).getMatchById(req.params.id);
+    if (!result.configured) {
+      throw new AppError(503, "CRICKET_API_NOT_CONFIGURED", "Real cricket data provider is not configured");
+    }
+    if (!result.match) {
+      throw new AppError(404, "MATCH_NOT_FOUND", `Real cricket match '${req.params.id}' was not found`);
+    }
+    const analysis = await aiService.getAnalysis(result.match);
+    res.status(200).json(analysis);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getRealCricketInsights(req, res, next) {
+  try {
+    const aiService = req.app.locals.realMatchAiService;
+    if (!aiService) {
+      throw new AppError(503, "AI_UNAVAILABLE", "Insights service is not initialized");
+    }
+    const list = await getService(req).getMatches();
+    const insights = await aiService.getInsights(list.matches || []);
+    res.status(200).json(insights);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getRealCricketSquad(req, res, next) {
+  try {
+    const squad = await getService(req).getMatchSquad(req.params.id);
+    if (!squad.configured) {
+      throw new AppError(
+        503,
+        "CRICKET_API_NOT_CONFIGURED",
+        "Real cricket data provider is not configured"
+      );
+    }
+    res.status(200).json(squad);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function postRealCricketAsk(req, res, next) {
+  try {
+    const askService = req.app.locals.askService;
+    const cricketService = getService(req);
+    if (!askService || typeof askService.askRealMatch !== "function") {
+      throw new AppError(500, "INTERNAL_ERROR", "Ask service is not configured");
+    }
+
+    const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
+    const result = await askService.askRealMatch({
+      matchId: req.params.id,
+      cricketService,
+      payload: req.body,
+      clientIp,
+    });
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
