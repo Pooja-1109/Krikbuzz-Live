@@ -50,6 +50,10 @@ export const envSchema = z.object({
 
   DEMO_OVERS: z.coerce.number().int().min(1).max(50).default(5),
   SIM_INTERVAL_MS: z.coerce.number().int().min(100).max(3000).default(2500),
+  SIMULATOR_ENABLED: z.preprocess(
+    (v) => v !== false && v !== "false" && v !== "0",
+    z.boolean()
+  ).default(true),
 
   CRICKET_DATA_PROVIDER: z
     .enum(["cricketdata", "none"])
@@ -60,8 +64,9 @@ export const envSchema = z.object({
     .trim()
     .min(1)
     .default("https://api.cricapi.com/v1"),
-  CRICKET_CACHE_TTL_MS: z.coerce.number().int().min(15_000).max(3_600_000).default(120_000),
+  CRICKET_CACHE_TTL_MS: z.coerce.number().int().min(15_000).max(3_600_000).default(300_000),
   CRICKET_POLL_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(0),
+  CRICKET_UPCOMING_WINDOW_DAYS: z.coerce.number().int().min(0).max(30).default(0),
 
   NEWS_API_PROVIDER: z
     .enum(["gnews", "none"])

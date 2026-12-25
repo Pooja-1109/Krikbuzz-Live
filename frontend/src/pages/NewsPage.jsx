@@ -2,9 +2,11 @@ import { Clock, Newspaper, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { NewsCard } from "../components/NewsCard.jsx";
 import { EmptyView, ErrorView, LoadingView } from "../components/StateViews.jsx";
+import { useLanguage } from "../context/LanguageContext.jsx";
 import { fetchCricketNews } from "../services/api.js";
 
 export function NewsPage() {
+  const { t, locale } = useLanguage();
   const [state, setState] = useState({
     configured: false,
     loading: true,
@@ -52,35 +54,35 @@ export function NewsPage() {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 font-mono text-xs font-semibold text-cyan uppercase">
               <Newspaper className="h-4 w-4" />
-              Cricket News
+              {t("news.eyebrow")}
             </div>
             <h1 className="font-broadcast text-3xl sm:text-4xl font-extrabold text-white uppercase leading-tight">
-              Latest Publisher Headlines
+              {t("news.title")}
             </h1>
             <p className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
               <Clock className="h-3.5 w-3.5 text-amber shrink-0" />
-              Source: GNews free plan · Articles may be delayed up to 12 hours (not breaking news).
+              {t("news.delayNotice")}
             </p>
           </div>
 
           <div className="flex items-center gap-3 text-xs font-mono text-ink-muted">
             {state.lastUpdated && (
               <span>
-                Updated{" "}
-                {new Date(state.lastUpdated).toLocaleTimeString([], {
+                {t("home.updated")}{" "}
+                {new Date(state.lastUpdated).toLocaleTimeString(locale, {
                   hour: "2-digit",
                   minute: "2-digit",
                 })}
-                {state.stale ? " (cached)" : ""}
+                {state.stale ? ` ${t("home.cached")}` : ""}
               </span>
             )}
             <button
               type="button"
               onClick={() => loadNews()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 font-semibold text-ink-secondary hover:border-lime hover:text-white transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 font-semibold text-ink-secondary hover:border-lime hover:text-white transition-colors"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              Refresh
+              {t("home.refresh")}
             </button>
           </div>
         </header>
@@ -90,26 +92,26 @@ export function NewsPage() {
             role="alert"
             className="rounded-lg border border-amber/30 bg-surface-elevated px-4 py-2.5 text-xs text-amber"
           >
-            Showing cached headlines — {state.error.message}
+            {t("news.cachedWarning", { msg: state.error.message })}
           </p>
         )}
 
         {state.loading ? (
-          <LoadingView message="Loading cricket news..." />
+          <LoadingView message={t("news.loading")} />
         ) : !state.configured ? (
           <EmptyView
-            title="No cricket news available right now."
-            message="Real publisher headlines will appear here once a cricket news feed is connected."
+            title={t("news.emptyTitle")}
+            message={t("news.emptyNotConfigured")}
           />
         ) : state.error && state.articles.length === 0 ? (
           <ErrorView
-            message={state.error.message || "Unable to load cricket news right now."}
+            message={state.error.message || t("news.loadError")}
             onRetry={() => loadNews()}
           />
         ) : state.articles.length === 0 ? (
           <EmptyView
-            title="No cricket news available right now."
-            message="Check back later for newly published headlines from cricket sources."
+            title={t("news.emptyTitle")}
+            message={t("news.emptyCheckLater")}
           />
         ) : (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">

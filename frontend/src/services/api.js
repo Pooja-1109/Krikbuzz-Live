@@ -10,6 +10,12 @@ function friendlyNetworkError(err) {
   return err;
 }
 
+function isRawJsErrorMessage(msg = "") {
+  return /is not a function|cannot read propert|is not defined|unexpected token|undefined is not/i.test(
+    String(msg)
+  );
+}
+
 export async function fetchJson(endpoint, options = {}) {
   const { token, headers, ...rest } = options;
   const url = `${API_BASE}${endpoint}`;
@@ -35,10 +41,10 @@ export async function fetchJson(endpoint, options = {}) {
   if (!response.ok) {
     const rawMessage = data?.error?.message;
     let safeMessage;
-    if (!rawMessage) {
+    if (!rawMessage || isRawJsErrorMessage(rawMessage)) {
       safeMessage =
         response.status >= 500
-          ? "The server could not be reached or returned an unexpected error. Please verify the backend is running and try again."
+          ? "Something went wrong. Please try again."
           : `Request failed (HTTP ${response.status}).`;
     } else if (/cors origin/i.test(rawMessage)) {
       safeMessage =
@@ -48,7 +54,7 @@ export async function fetchJson(endpoint, options = {}) {
     }
     const error = new Error(safeMessage);
     error.status = response.status;
-    error.code = data?.error?.code || "REQUEST_FAILED";
+    error.code = typeof data?.error?.code === "string" ? data.error.code : "REQUEST_FAILED";
     throw error;
   }
 
@@ -119,6 +125,12 @@ export function fetchMatchBalls(matchId, since = 0, signal) {
   );
 }
 
+export function fetchMatchSummaries(matchId, signal) {
+  return fetchJson(`/api/matches/${encodeURIComponent(matchId)}/summaries`, {
+    signal,
+  });
+}
+
 export function fetchChatHistory(matchId, signal) {
   return fetchJson(`/api/matches/${encodeURIComponent(matchId)}/chat`, {
     signal,
@@ -133,10 +145,10 @@ export function postChatMessage(matchId, payload, token) {
   });
 }
 
-export function askMatchQuestion(matchId, question) {
+export function askMatchQuestion(matchId, question, lang = "en") {
   return fetchJson(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
     method: "POST",
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, lang }),
   });
 }
 
@@ -144,26 +156,29 @@ export function fetchRealCricketMatches(signal) {
   return fetchJson("/api/cricket/matches", { signal });
 }
 
-export function fetchRealCricketMatch(matchId, signal) {
-  return fetchJson(`/api/cricket/matches/${encodeURIComponent(matchId)}`, {
+export function fetchRealCricketMatch(matchId, signal, { refresh = false } = {}) {
+  const qs = refresh ? "?refresh=1" : "";
+  return fetchJson(`/api/cricket/matches/${encodeURIComponent(matchId)}${qs}`, {
     signal,
   });
 }
 
-export function fetchRealCricketInsights(signal) {
-  return fetchJson("/api/cricket/insights", { signal });
+export function fetchRealCricketInsights(signal, lang = "en") {
+  return fetchJson(`/api/cricket/insights?lang=${encodeURIComponent(lang)}`, { signal });
 }
 
-export function fetchRealCricketPrediction(matchId, signal) {
-  return fetchJson(`/api/cricket/matches/${encodeURIComponent(matchId)}/prediction`, {
-    signal,
-  });
+export function fetchRealCricketPrediction(matchId, signal, lang = "en") {
+  return fetchJson(
+    `/api/cricket/matches/${encodeURIComponent(matchId)}/prediction?lang=${encodeURIComponent(lang)}`,
+    { signal }
+  );
 }
 
-export function fetchRealCricketAnalysis(matchId, signal) {
-  return fetchJson(`/api/cricket/matches/${encodeURIComponent(matchId)}/analysis`, {
-    signal,
-  });
+export function fetchRealCricketAnalysis(matchId, signal, lang = "en") {
+  return fetchJson(
+    `/api/cricket/matches/${encodeURIComponent(matchId)}/analysis?lang=${encodeURIComponent(lang)}`,
+    { signal }
+  );
 }
 
 export function fetchRealCricketSquad(matchId, signal) {
@@ -172,10 +187,10 @@ export function fetchRealCricketSquad(matchId, signal) {
   });
 }
 
-export function askRealMatchQuestion(matchId, question) {
+export function askRealMatchQuestion(matchId, question, lang = "en") {
   return fetchJson(`/api/cricket/matches/${encodeURIComponent(matchId)}/ask`, {
     method: "POST",
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, lang }),
   });
 }
 

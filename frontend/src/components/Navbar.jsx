@@ -6,24 +6,15 @@ import {
   Newspaper,
   Radio,
   Search,
-  Sparkles,
   Trophy,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
+import { useLanguage } from "../context/LanguageContext.jsx";
 import { fetchRealCricketMatches } from "../services/api.js";
 import { BrandMark } from "./BrandMark.jsx";
-
-const NAV_ITEMS = [
-  { to: "/", label: "Home", icon: Home, matchHash: "" },
-  { to: "/#live", label: "Live", icon: Radio, matchHash: "#live" },
-  { to: "/#upcoming", label: "Schedule", icon: CalendarDays, matchHash: "#upcoming" },
-  { to: "/#results", label: "Results", icon: Trophy, matchHash: "#results", desktopOnly: true },
-  { to: "/#insights", label: "Insights", icon: Sparkles, matchHash: "#insights", desktopOnly: true },
-  { to: "/news", label: "News", icon: Newspaper, route: "/news" },
-];
 
 export function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -32,9 +23,18 @@ export function Navbar() {
   const [searchPool, setSearchPool] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const { user, logout } = useAuth();
+  const { t } = useLanguage();
   const searchInputRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
+
+  const navItems = [
+    { to: "/", label: t("nav.home"), icon: Home, matchHash: "" },
+    { to: "/#upcoming", label: "Upcoming", icon: CalendarDays, matchHash: "#upcoming" },
+    { to: "/#live", label: t("nav.live"), icon: Radio, matchHash: "#live" },
+    { to: "/#results", label: t("nav.results"), icon: Trophy, matchHash: "#results", desktopOnly: true },
+    { to: "/news", label: t("nav.news"), icon: Newspaper, route: "/news" },
+  ];
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -77,18 +77,19 @@ export function Navbar() {
   }
 
   const pillClass = (active) =>
-    `items-center gap-1 lg:gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] lg:px-3 lg:text-xs font-semibold transition-all duration-200 ${
+    `items-center gap-1 lg:gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] lg:px-3.5 lg:text-xs font-semibold transition-all duration-200 ${
       active
-        ? "bg-lime/15 text-lime border border-lime/35 shadow-[0_0_14px_rgba(182,240,66,0.12)]"
-        : "border border-transparent text-ink-secondary hover:bg-white/5 hover:text-white"
+        ? "bg-gradient-to-r from-electric to-purple text-white shadow-[0_4px_16px_rgba(99,102,241,0.35)]"
+        : "border border-transparent text-ink-secondary hover:bg-white/6 hover:text-white"
     }`;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-cyan/15 bg-gradient-to-r from-[#0b182c]/95 via-[#10233f]/95 to-[#0b182c]/95 backdrop-blur-md shadow-[0_6px_28px_rgba(3,10,22,0.5)]">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 border-b border-purple/25 bg-gradient-to-r from-[#091229]/95 via-[#13193d]/95 to-[#091830]/95 backdrop-blur-md shadow-[0_8px_30px_rgba(3,9,20,0.58)]">
+      <div className="h-[2px] w-full bg-gradient-to-r from-coral via-purple via-50% to-cyan" aria-hidden="true" />
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 lg:gap-3 px-4 sm:px-6 lg:px-8">
         <Link
           to="/"
-          aria-label="Krikbuzz Live home"
+          aria-label={t("nav.homeAria")}
           onClick={() => setMenuOpen(false)}
           className="shrink-0 transition-opacity hover:opacity-90"
         >
@@ -97,16 +98,16 @@ export function Navbar() {
 
         {/* Pill Navigation Group */}
         <nav
-          className="hidden md:flex items-center gap-1 rounded-full border border-white/10 bg-[#081326]/65 p-1 shadow-inner"
+          className="hidden md:flex items-center gap-0.5 lg:gap-1 rounded-full border border-white/10 bg-[#081326]/65 p-1 shadow-inner"
           aria-label="Primary"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = isItemActive(item);
             const hideTablet = item.desktopOnly ? "hidden lg:inline-flex" : "inline-flex";
             return item.route ? (
               <NavLink
-                key={item.label}
+                key={item.route}
                 to={item.to}
                 className={`${hideTablet} ${pillClass(active)}`}
               >
@@ -115,7 +116,7 @@ export function Navbar() {
               </NavLink>
             ) : (
               <Link
-                key={item.label}
+                key={item.to}
                 to={item.to}
                 className={`${hideTablet} ${pillClass(active)}`}
               >
@@ -127,11 +128,11 @@ export function Navbar() {
         </nav>
 
         {/* Right Controls */}
-        <div className="hidden md:flex items-center gap-1.5 lg:gap-2.5 shrink-0">
+        <div className="hidden md:flex items-center gap-1.5 lg:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setSearchOpen((prev) => !prev)}
-            aria-label="Search matches"
+            aria-label={t("nav.searchLabel")}
             aria-expanded={searchOpen}
             className={`inline-flex h-8 w-8 lg:h-9 lg:w-9 items-center justify-center rounded-full border transition-all ${
               searchOpen
@@ -143,8 +144,8 @@ export function Navbar() {
           </button>
 
           {user ? (
-            <div className="flex items-center gap-1.5 lg:gap-2 pl-2 lg:pl-2.5 border-l border-white/10">
-              <span className="rounded-full bg-surface-elevated border border-white/10 px-2.5 py-1 text-xs font-semibold text-white max-w-[96px] lg:max-w-[120px] truncate">
+            <div className="flex items-center gap-1.5 pl-1.5 lg:pl-2 border-l border-white/10">
+              <span className="hidden xl:inline rounded-full bg-surface-elevated border border-white/10 px-2.5 py-1 text-xs font-semibold text-white max-w-[110px] truncate">
                 {user.name}
               </span>
               <button
@@ -153,24 +154,34 @@ export function Navbar() {
                 className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-white/12 bg-[#081326]/70 px-2.5 lg:px-3 py-1.5 text-[11px] lg:text-xs font-semibold text-ink-secondary hover:border-coral hover:text-white transition-colors"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                Log out
+                {t("nav.logout")}
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 lg:gap-2 pl-2 lg:pl-2.5 border-l border-white/10">
+            <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-white/10">
               <Link
                 to="/login"
-                className="whitespace-nowrap rounded-full border border-white/12 bg-[#081326]/60 px-2.5 lg:px-3.5 py-1.5 text-[11px] lg:text-xs font-semibold text-ink-secondary hover:border-cyan/50 hover:text-white transition-colors"
+                className="whitespace-nowrap rounded-full border border-white/12 bg-[#081326]/60 px-3 py-1.5 text-xs font-semibold text-ink-secondary hover:border-cyan/50 hover:text-white transition-colors"
               >
-                Log in
+                {t("nav.login")}
               </Link>
               <Link
                 to="/signup"
-                className="whitespace-nowrap rounded-full bg-lime px-3 lg:px-4 py-1.5 text-[11px] lg:text-xs font-bold text-canvas shadow-[0_4px_14px_rgba(182,240,66,0.25)] hover:bg-lime-dim hover:-translate-y-px transition-all"
+                className="whitespace-nowrap rounded-full bg-lime px-3.5 py-1.5 text-xs font-bold text-canvas shadow-[0_4px_14px_rgba(182,240,66,0.25)] hover:bg-lime-dim hover:-translate-y-px transition-all"
               >
-                Sign up
+                {t("nav.signup")}
               </Link>
             </div>
+          )}
+
+          {/* Tablet compact login link */}
+          {!user && (
+            <Link
+              to="/login"
+              className="lg:hidden whitespace-nowrap rounded-full bg-lime px-3 py-1.5 text-[11px] font-bold text-canvas"
+            >
+              {t("nav.login")}
+            </Link>
           )}
         </div>
 
@@ -182,7 +193,7 @@ export function Navbar() {
               setSearchOpen((prev) => !prev);
               setMenuOpen(false);
             }}
-            aria-label="Search matches"
+            aria-label={t("nav.searchLabel")}
             aria-expanded={searchOpen}
             className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-[#081326]/60 text-ink-secondary hover:border-cyan hover:text-white transition-colors"
           >
@@ -196,7 +207,7 @@ export function Navbar() {
             }}
             className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-[#081326]/60 text-white hover:border-lime transition-colors"
             aria-expanded={menuOpen}
-            aria-label="Toggle menu"
+            aria-label={t("nav.toggleMenu")}
           >
             {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
@@ -210,7 +221,7 @@ export function Navbar() {
             <div className="flex items-center gap-2 rounded-full border border-cyan/30 bg-[#071121] px-4 py-2">
               <Search className="h-4 w-4 text-cyan shrink-0" />
               <label htmlFor="nav-match-search" className="sr-only">
-                Search cricket matches
+                {t("nav.searchLabel")}
               </label>
               <input
                 id="nav-match-search"
@@ -218,13 +229,13 @@ export function Navbar() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search teams, venues, or series..."
+                placeholder={t("nav.searchPlaceholder")}
                 className="flex-1 bg-transparent text-sm text-white placeholder:text-ink-muted focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setSearchOpen(false)}
-                aria-label="Close search"
+                aria-label={t("nav.closeSearch")}
                 className="text-ink-muted hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -233,13 +244,13 @@ export function Navbar() {
             <ul className="divide-y divide-white/10 rounded-xl border border-white/10 bg-[#071121] overflow-hidden">
               {searchLoading ? (
                 <li className="px-4 py-3 text-xs text-ink-muted">
-                  Loading matches...
+                  {t("nav.searchLoading")}
                 </li>
               ) : filtered.length === 0 ? (
                 <li className="px-4 py-3 text-xs text-ink-muted">
                   {query.trim()
-                    ? `No matches found for “${query}”.`
-                    : "No matches available to search right now."}
+                    ? t("nav.searchNoResults", { q: query })
+                    : t("nav.searchEmpty")}
                 </li>
               ) : (
                 filtered.slice(0, 8).map((item) => (
@@ -257,7 +268,7 @@ export function Navbar() {
                             : "bg-cyan/15 text-cyan"
                         }`}
                       >
-                        {item.classification}
+                        {t(`status.${item.classification}`)}
                       </span>
                     </button>
                   </li>
@@ -271,20 +282,20 @@ export function Navbar() {
       {/* Mobile Drawer */}
       {menuOpen && (
         <nav
-          className="border-t border-white/10 bg-[#0c1a30]/98 px-4 py-3 flex flex-col gap-1 md:hidden animate-fade-in"
+          className="border-t border-white/10 bg-[#0c1a30]/98 px-4 py-3 flex flex-col gap-1.5 md:hidden animate-fade-in"
           aria-label="Mobile navigation"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = isItemActive(item);
             return (
               <Link
-                key={item.label}
+                key={item.to}
                 to={item.to}
                 onClick={() => setMenuOpen(false)}
                 className={`flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
                   active
-                    ? "bg-lime/15 text-lime border border-lime/30"
+                    ? "bg-gradient-to-r from-electric to-purple text-white"
                     : "text-ink-secondary hover:bg-white/5 hover:text-white"
                 }`}
               >
@@ -308,7 +319,7 @@ export function Navbar() {
                   }}
                   className="text-xs font-semibold text-coral"
                 >
-                  Log out
+                  {t("nav.logout")}
                 </button>
               </>
             ) : (
@@ -318,14 +329,14 @@ export function Navbar() {
                   onClick={() => setMenuOpen(false)}
                   className="rounded-full border border-white/15 px-4 py-1.5 text-xs font-semibold text-ink-secondary"
                 >
-                  Log in
+                  {t("nav.login")}
                 </Link>
                 <Link
                   to="/signup"
                   onClick={() => setMenuOpen(false)}
                   className="rounded-full bg-lime px-4 py-1.5 text-xs font-bold text-canvas"
                 >
-                  Sign up
+                  {t("nav.signup")}
                 </Link>
               </>
             )}

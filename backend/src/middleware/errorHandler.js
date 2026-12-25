@@ -1,5 +1,3 @@
-import { env } from "../config/env.js";
-
 function inferErrorCode(err, statusCode) {
   if (typeof err.code === "string" && err.code.length > 0) {
     return err.code;
@@ -54,11 +52,10 @@ export function errorHandler(err, _req, res, _next) {
     : isPrismaTransient
       ? "Database is temporarily busy. Please try again shortly."
       : statusCode >= 500
-        ? env.NODE_ENV === "production"
-          ? "An unexpected server error occurred"
-          : String(err.message || "An unexpected server error occurred")
-              .replace(/postgres(?:ql)?:\/\/\S+/gi, "[REDACTED_DB_URL]")
-        : err.message || "An unexpected server error occurred";
+        ? "Something went wrong. Please try again."
+        : typeof err.message === "string" && err.message.trim()
+          ? err.message
+          : "Something went wrong. Please try again.";
 
   if (Number.isInteger(err.retryAfterSeconds) && err.retryAfterSeconds > 0) {
     res.set("Retry-After", String(err.retryAfterSeconds));

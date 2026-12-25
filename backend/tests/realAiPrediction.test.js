@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import {
   classifyCricketMatch,
+  computeMatchFreshness,
   groupMatchesByClassification,
+  isConfirmedUpcomingMatch,
+  isPlaceholderTeamName,
+  normalizeCricketMatch,
+  pickNewerMatchRecord,
+  upgradeCricapiImageUrl,
 } from "../src/domain/cricketNormalizer.js";
 import {
   computeMatchPrediction,
@@ -14,6 +20,7 @@ import { createEventBus } from "../src/events/bus.js";
 import { errorHandler } from "../src/middleware/errorHandler.js";
 import { createMemoryRepos } from "../src/repositories/index.js";
 import { createCommentaryService } from "../src/services/commentaryService.js";
+import { createCricketDataClient } from "../src/services/cricketData/client.js";
 import { createCricketDataService } from "../src/services/cricketData/service.js";
 import { createGeminiProvider } from "../src/services/llm/gemini.js";
 import { createRealMatchAiService } from "../src/services/realMatchAiService.js";
@@ -160,11 +167,20 @@ describe("Statistical Predictions, Gemini AI, Ask & 500 Hardening", () => {
     };
     expect(classifyCricketMatch(unknown)).toBe("UNKNOWN");
     expect(classifyCricketMatch(tossedNotStarted)).toBe("UNKNOWN");
-    const grouped = groupMatchesByClassification([
-      { id: "u1", classification: "UNKNOWN" },
-      { id: "u2", classification: "UNKNOWN" },
-      { id: "up1", classification: "UPCOMING" },
-    ]);
+    const grouped = groupMatchesByClassification(
+      [
+        { id: "u1", classification: "UNKNOWN" },
+        { id: "u2", classification: "UNKNOWN" },
+        {
+          id: "up1",
+          source: "cricketdata",
+          classification: "UPCOMING",
+          teams: ["India", "England"],
+          dateTimeGMT: "2026-12-27T10:00:00Z",
+        },
+      ],
+      Date.parse("2026-12-25T05:00:00Z")
+    );
     expect(grouped.live).toHaveLength(0);
     expect(grouped.upcoming).toHaveLength(1);
     expect(grouped.unknown).toHaveLength(2);
@@ -308,5 +324,265 @@ describe("Statistical Predictions, Gemini AI, Ask & 500 Hardening", () => {
     expect(statusCode).toBe(503);
     expect(body.error.code).toBe("DATABASE_UNAVAILABLE");
     expect(JSON.stringify(body)).not.toContain("pass@host");
+  });
+
+  it("filters TBC, TBD, duplicate-team, past, and non-cricketdata matches from confirmed upcoming", () => {
+    const nowMs = Date.parse("2026-12-25T05:00:00Z");
+
+    expect(isPlaceholderTeamName("TBC")).toBe(true);
+    expect(isPlaceholderTeamName("tbd")).toBe(true);
+    expect(isPlaceholderTeamName("Unknown")).toBe(true);
+    expect(isPlaceholderTeamName("India")).toBe(false);
+
+    const validFuture = {
+      id: "ok-1",
+      source: "cricketdata",
+      classification: "UPCOMING",
+      teams: ["Indonesia Women", "Philippines Women"],
+      dateTimeGMT: "2026-12-29T01:30:00Z",
+    };
+    const tbcFixture = {
+      id: "tbc-1",
+      source: "cricketdata",
+      classification: "UPCOMING",
+      teams: ["Tbc", "Tbc"],
+      dateTimeGMT: "2027-01-10T04:00:00Z",
+    };
+    const pastFixture = {
+      id: "past-1",
+      source: "cricketdata",
+      classification: "UPCOMING",
+      teams: ["India", "Australia"],
+      dateTimeGMT: "2026-12-24T04:00:00Z",
+    };
+    const sameTeam = {
+      id: "same-1",
+      source: "cricketdata",
+      classification: "UPCOMING",
+      teams: ["India", "India"],
+      dateTimeGMT: "2026-12-29T04:00:00Z",
+    };
+    const simFixture = {
+      id: "sim-1",
+      source: "simulator",
+      classification: "UPCOMING",
+      teams: ["India", "England"],
+      dateTimeGMT: "2026-12-29T04:00:00Z",
+    };
+
+    expect(isConfirmedUpcomingMatch(validFuture, nowMs)).toBe(true);
+    expect(isConfirmedUpcomingMatch(tbcFixture, nowMs)).toBe(false);
+    expect(isConfirmedUpcomingMatch(pastFixture, nowMs)).toBe(false);
+    expect(isConfirmedUpcomingMatch(sameTeam, nowMs)).toBe(false);
+    expect(isConfirmedUpcomingMatch(simFixture, nowMs)).toBe(false);
+
+    const grouped = groupMatchesByClassification(
+      [validFuture, tbcFixture, pastFixture, sameTeam, simFixture],
+      nowMs
+    );
+    expect(grouped.upcoming).toHaveLength(1);
+    expect(grouped.upcoming[0].id).toBe("ok-1");
+    expect(grouped.unknown).toHaveLength(4);
+  });
+
+  it("upgrades cricapi thumbnail URLs to w=240 and strips generic icon512 placeholders", () => {
+    expect(
+      upgradeCricapiImageUrl("https://g.cricapi.com/iapi/661-637873698140793668.webp?w=48", 240)
+    ).toBe("https://g.cricapi.com/iapi/661-637873698140793668.webp?w=240");
+    expect(upgradeCricapiImageUrl("https://h.cricapi.com/img/icon512.png", 240)).toBeNull();
+    expect(upgradeCricapiImageUrl("", 240)).toBeNull();
+  });
+
+  it("standardizes Gemini analysis prompts to simple clear English even when a non-English lang param is passed", async () => {
+    const prompts = [];
+    const mockGemini = createGeminiProvider({
+      apiKey: "secret-key-test",
+      model: "gemini-3-flash-preview",
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        prompts.push(body?.systemInstruction?.parts?.[0]?.text || "");
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        text: JSON.stringify({
+                          summary: "India are well placed in the chase.",
+                          battingPosition: "India have 7 wickets in hand.",
+                          bowlingPressure: "Australia need quick wickets.",
+                          turningPoints: "The next 4 overs are decisive.",
+                        }),
+                      },
+                    ],
+                  },
+                },
+              ],
+            };
+          },
+        };
+      },
+    });
+
+    const svc = createRealMatchAiService({ llm: mockGemini });
+    const en = await svc.getAnalysis(LIVE_CHASE_MATCH, "en");
+    const hiIgnored = await svc.getAnalysis(LIVE_CHASE_MATCH, "hi");
+    const mrIgnored = await svc.getAnalysis(LIVE_CHASE_MATCH, "mr");
+
+    expect(en.analysis.summary).toContain("well placed");
+    expect(hiIgnored.analysis.summary).toContain("well placed");
+    expect(mrIgnored.analysis.summary).toContain("well placed");
+    expect(en.lang).toBe("en");
+    expect(hiIgnored.lang).toBe("en");
+    expect(mrIgnored.lang).toBe("en");
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toMatch(/simple, clear, understandable English/i);
+  });
+
+  it("classifies DELAYED matches, preserves toss info, and flags stale overdue live T20 matches", () => {
+    const delayedRaw = {
+      id: "d-1",
+      name: "India vs England, 1st T20I",
+      matchType: "t20",
+      status: "Play delayed due to rain",
+      matchStarted: true,
+      matchEnded: false,
+      score: [{ r: 45, w: 1, o: 5.2, inning: "India Inning 1" }],
+      tossWinner: "england",
+      tossChoice: "bowl",
+    };
+    const norm = normalizeCricketMatch(delayedRaw, "2026-12-25T06:00:00Z");
+    expect(norm.classification).toBe("DELAYED");
+    expect(norm.tossWinner).toBe("england");
+    expect(norm.tossChoice).toBe("bowl");
+
+    const overdueLiveT20 = {
+      id: "stale-t20",
+      matchType: "t20",
+      classification: "LIVE",
+      dateTimeGMT: "2026-12-25T02:30:00",
+    };
+    const freshness = computeMatchFreshness(overdueLiveT20, {
+      scoreChangedAt: "2026-12-25T06:10:00Z",
+      nowMs: Date.parse("2026-12-25T06:28:00Z"),
+    });
+    expect(freshness.isDataStale).toBe(true);
+    expect(freshness.staleReason).toBe("past_expected_duration");
+    expect(freshness.elapsedMinutesSinceStart).toBe(238);
+    expect(freshness.scoreAgeMinutes).toBe(18);
+  });
+
+  it("handles numeric DOMException.code (TimeoutError=23) without throwing startsWith TypeError", async () => {
+    const client = createCricketDataClient({
+      apiKey: "test-key",
+      retries: 0,
+      fetchImpl: async () => {
+        const err = new Error("The operation timed out");
+        err.name = "TimeoutError";
+        err.code = 23; // Numeric DOMException.TIMEOUT_ERR!
+        throw err;
+      },
+    });
+    await expect(client.getCurrentMatches(0)).rejects.toMatchObject({
+      code: "CRICKET_API_TIMEOUT",
+      status: 504,
+      message: "The operation timed out",
+    });
+  });
+
+  it("removes stale matches from grouped.live when upstream fetch fails after caching", async () => {
+    let shouldFail = false;
+    let now = Date.parse("2026-12-25T06:00:00Z");
+    const svc = createCricketDataService({
+      provider: "cricketdata",
+      apiKey: "mock-key",
+      cacheTtlMs: 1000,
+      retries: 0,
+      nowFn: () => now,
+      fetchImpl: async (url) => {
+        if (shouldFail) {
+          const err = new Error("Network down");
+          err.code = 23;
+          throw err;
+        }
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              status: "success",
+              data: String(url).includes("/currentMatches")
+                ? [
+                    {
+                      id: "m-live",
+                      name: "India vs England, 1st T20I",
+                      matchType: "t20",
+                      status: "India need 20 off 12 balls",
+                      matchStarted: true,
+                      matchEnded: false,
+                      dateTimeGMT: "2026-12-25T05:00:00",
+                      teams: ["India", "England"],
+                      score: [{ r: 150, w: 4, o: 18, inning: "India Inning 1" }],
+                    },
+                  ]
+                : [],
+            };
+          },
+        };
+      },
+    });
+
+    const first = await svc.getMatches();
+    expect(first.stale).toBe(false);
+    expect(first.grouped.live).toHaveLength(1);
+
+    // Expire cache and simulate upstream failure -> must NOT show stale LIVE card!
+    shouldFail = true;
+    now += 5000;
+    const staleResp = await svc.getMatches();
+    expect(staleResp.stale).toBe(true);
+    expect(staleResp.grouped.live).toHaveLength(0);
+    expect(staleResp.error.message).not.toMatch(/startsWith/i);
+  });
+
+  it("never overwrites a newer verified /match_info score with a lagging /currentMatches score", async () => {
+    const newer = {
+      id: "m-1",
+      classification: "LIVE",
+      status: "Uzbekistan need 120 runs",
+      tossWinner: "uzbekistan",
+      tossChoice: "bowl",
+      scores: [
+        { inning: "Thailand Inning 1", runs: 138, wickets: 7, overs: 20 },
+        { inning: "Uzbekistan Inning 1", runs: 19, wickets: 0, overs: 2 },
+      ],
+    };
+    const lagging = {
+      id: "m-1",
+      classification: "LIVE",
+      status: "Uzbekistan opt to bowl",
+      tossWinner: null,
+      tossChoice: null,
+      scores: [{ inning: "Thailand Inning 1", runs: 101, wickets: 5, overs: 15 }],
+    };
+    const differentId = {
+      id: "m-2",
+      classification: "COMPLETED",
+      status: "Different match",
+      scores: [{ inning: "X", runs: 300, wickets: 1, overs: 50 }],
+    };
+
+    const picked = pickNewerMatchRecord(lagging, newer);
+    expect(picked.scores).toHaveLength(2);
+    expect(picked.scores[0].runs).toBe(138);
+    expect(picked.tossWinner).toBe("uzbekistan");
+
+    // Never merges two different match IDs
+    const safeDiff = pickNewerMatchRecord(differentId, newer);
+    expect(safeDiff.id).toBe("m-1");
   });
 });

@@ -202,14 +202,32 @@ export function createNewsService({
     const url = `${normalizedBase}/search?${params.toString()}`;
     recordProviderRequest();
 
-    const res = await fetchImpl(url, {
-      method: "GET",
-      headers: {
-        "X-Api-Key": cleanKey,
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    let res;
+    let lastErr;
+    for (let attempt = 0; attempt <= 1; attempt += 1) {
+      try {
+        res = await fetchImpl(url, {
+          method: "GET",
+          headers: {
+            "X-Api-Key": cleanKey,
+            Accept: "application/json",
+          },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.status >= 500 && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        throw lastErr;
+      }
+    }
 
     if (res.status === 429) {
       const err = new Error("News API daily request quota reached");
@@ -267,9 +285,13 @@ export function createNewsService({
 
     inFlight = fetchFresh()
       .catch((err) => {
+        console.error("GNews fetch error:", err?.code || err?.name, sanitize(err?.message, cleanKey));
         const errorInfo = {
-          code: err?.code || "NEWS_API_ERROR",
-          message: sanitize(err?.message, cleanKey),
+          code: typeof err?.code === "string" ? err.code : "NEWS_API_ERROR",
+          message:
+            err?.code === "NEWS_API_QUOTA"
+              ? "Daily news request limit reached. Please check back later."
+              : "Something went wrong loading cricket news. Please try again.",
         };
         if (cache?.payload) {
           return {

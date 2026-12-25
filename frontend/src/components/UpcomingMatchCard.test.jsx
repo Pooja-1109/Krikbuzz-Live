@@ -37,6 +37,7 @@ describe("UpcomingMatchCard", () => {
     const logos = screen.getAllByRole("img");
     expect(logos).toHaveLength(1);
     expect(logos[0].getAttribute("src")).toContain("g.cricapi.com");
+    expect(logos[0].getAttribute("src")).toContain("w=240");
   });
 
   it("supports clicking the card and individual team buttons", () => {

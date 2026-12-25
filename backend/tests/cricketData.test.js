@@ -212,11 +212,11 @@ describe("CricketData client, caching, quota, and separation", () => {
       },
     });
 
-    // 5 simultaneous visitors trigger only ONE upstream pair (2 fetches total)
+    // 5 simultaneous visitors trigger ONE coalesced cycle (/currentMatches + /matches + live /match_info = 3 fetches)
     const concurrent = await Promise.all(
       Array.from({ length: 5 }, () => service.getMatches())
     );
-    expect(fetchCalls).toBe(2);
+    expect(fetchCalls).toBe(3);
     expect(concurrent[0].grouped.live).toHaveLength(1);
     expect(published).toHaveLength(1);
     expect(published[0].room).toBe(REAL_FEED_ROOM);
@@ -224,20 +224,20 @@ describe("CricketData client, caching, quota, and separation", () => {
     // Within TTL -> served from cache, 0 new calls, 0 new WS events
     clock += 10_000;
     await service.getMatches();
-    expect(fetchCalls).toBe(2);
+    expect(fetchCalls).toBe(3);
     expect(published).toHaveLength(1);
 
     // After TTL with IDENTICAL score -> refetches, 0 duplicate WS events!
     clock += 60_000;
     await service.getMatches();
-    expect(fetchCalls).toBe(4);
+    expect(fetchCalls).toBe(6);
     expect(published).toHaveLength(1);
 
     // After TTL with CHANGED score -> publishes real_matches_update!
     currentScoreRuns = 51;
     clock += 65_000;
     await service.getMatches();
-    expect(fetchCalls).toBe(6);
+    expect(fetchCalls).toBe(9);
     expect(published).toHaveLength(2);
     expect(published[1].event.type).toBe("real_matches_update");
   });
@@ -290,5 +290,62 @@ describe("CricketData client, caching, quota, and separation", () => {
     const r2 = await request(app2).get("/api/cricket/matches");
     expect(r2.status).toBe(429);
     expect(r2.body.error.code).toBe("CRICKET_API_QUOTA");
+  });
+
+  it("enforces quota cooldown circuit breaker and honors longer scheduleCacheTtlMs", async () => {
+    let clock = 1_000_000;
+    let currentCalls = 0;
+    let scheduleCalls = 0;
+    let blockNow = true;
+
+    const service = createCricketDataService({
+      provider: "cricketdata",
+      apiKey: "test-key",
+      cacheTtlMs: 60_000,
+      scheduleCacheTtlMs: 180_000,
+      nowFn: () => clock,
+      fetchImpl: async (url) => {
+        if (url.includes("/currentMatches")) {
+          currentCalls += 1;
+          if (blockNow) {
+            return {
+              ok: true,
+              status: 200,
+              async json() {
+                return { status: "failure", reason: "Blocked for 15 minutes" };
+              },
+            };
+          }
+          return okResponse([]);
+        }
+        scheduleCalls += 1;
+        return okResponse([]);
+      },
+    });
+
+    const first = await service.getMatches();
+    expect(first.error.code).toBe("CRICKET_API_QUOTA");
+    expect(first.retryAfterSeconds).toBe(900);
+    expect(first.nextRetryAt).toBeTruthy();
+    const callsAfterBlock = currentCalls;
+
+    // Repeated visitor + forced refresh during 15-min cooldown must NOT hit upstream
+    clock += 60_000;
+    const second = await service.getMatches({ forceRefresh: true });
+    expect(second.error.code).toBe("CRICKET_API_QUOTA");
+    expect(currentCalls).toBe(callsAfterBlock);
+
+    // After 15 min cooldown expires, request succeeds and schedule is reused within 180s
+    blockNow = false;
+    clock += 15 * 60_000;
+    const third = await service.getMatches();
+    expect(third.error).toBeNull();
+    const schedAfterRecovery = scheduleCalls;
+
+    // After 70s (>60s live TTL, <180s schedule TTL), only /currentMatches is called
+    clock += 70_000;
+    await service.getMatches();
+    expect(scheduleCalls).toBe(schedAfterRecovery);
+    expect(currentCalls).toBe(callsAfterBlock + 2);
   });
 });

@@ -1,4 +1,4 @@
-import { ArrowLeft, Radio } from "lucide-react";
+import { ArrowLeft, Radio, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AskMatchPanel } from "../components/match/AskMatchPanel.jsx";
@@ -10,17 +10,18 @@ import { ScoreboardHeader } from "../components/match/ScoreboardHeader.jsx";
 import { ScorecardPanel } from "../components/match/ScorecardPanel.jsx";
 import { SafeImage } from "../components/SafeImage.jsx";
 import { ErrorView, LoadingView } from "../components/StateViews.jsx";
+import { useLanguage } from "../context/LanguageContext.jsx";
 import { useMatchFeed } from "../hooks/useMatchFeed.js";
-import { fetchMatches } from "../services/api.js";
+import { fetchMatches, fetchMatchSummaries } from "../services/api.js";
 import { HERO_IMAGE } from "../services/previewMatches.js";
 
-const TABS = [
-  { key: "commentary", label: "Commentary" },
-  { key: "predictions", label: "Predictions" },
-  { key: "scorecard", label: "Scorecard" },
-  { key: "leaderboard", label: "Leaderboard" },
-  { key: "chat", label: "Fan Chat" },
-  { key: "ask", label: "Ask the Match" },
+const TAB_KEYS = [
+  "commentary",
+  "predictions",
+  "scorecard",
+  "leaderboard",
+  "chat",
+  "ask",
 ];
 
 function computeOverSummary(balls = []) {
@@ -42,20 +43,31 @@ function computeOverSummary(balls = []) {
 }
 
 export function MatchCentrePage() {
+  const { t } = useLanguage();
   const { matchId } = useParams();
   const [searchParams] = useSearchParams();
   const activeMatchId = matchId || "demo";
-  const initialTab = TABS.some((t) => t.key === searchParams.get("tab"))
+  const initialTab = TAB_KEYS.includes(searchParams.get("tab"))
     ? searchParams.get("tab")
     : "commentary";
 
+  const tabs = [
+    { key: "commentary", label: t("tabs.commentary") },
+    { key: "predictions", label: t("tabs.predictions") },
+    { key: "scorecard", label: t("tabs.scorecard") },
+    { key: "leaderboard", label: t("tabs.leaderboard") },
+    { key: "chat", label: t("tabs.chat") },
+    { key: "ask", label: t("tabs.ask") },
+  ];
+
   const [activeTab, setActiveTab] = useState(initialTab);
   const [availableMatches, setAvailableMatches] = useState([]);
+  const [summaries, setSummaries] = useState([]);
   const tabRefs = useRef([]);
 
   useEffect(() => {
     const requested = searchParams.get("tab");
-    if (requested && TABS.some((t) => t.key === requested)) {
+    if (requested && TAB_KEYS.includes(requested)) {
       setActiveTab(requested);
     }
   }, [searchParams]);
@@ -87,24 +99,33 @@ export function MatchCentrePage() {
       .catch(() => {
         // Non-fatal
       });
+    fetchMatchSummaries(activeMatchId, controller.signal)
+      .then((res) => {
+        if (Array.isArray(res?.summaries)) {
+          setSummaries(res.summaries);
+        }
+      })
+      .catch(() => {
+        // Non-fatal
+      });
     return () => controller.abort();
-  }, []);
+  }, [activeMatchId]);
 
   function handleTabKeyDown(event, index) {
     let nextIndex = null;
     if (event.key === "ArrowRight") {
-      nextIndex = (index + 1) % TABS.length;
+      nextIndex = (index + 1) % tabs.length;
     } else if (event.key === "ArrowLeft") {
-      nextIndex = (index - 1 + TABS.length) % TABS.length;
+      nextIndex = (index - 1 + tabs.length) % tabs.length;
     } else if (event.key === "Home") {
       nextIndex = 0;
     } else if (event.key === "End") {
-      nextIndex = TABS.length - 1;
+      nextIndex = tabs.length - 1;
     }
 
     if (nextIndex !== null) {
       event.preventDefault();
-      const nextTab = TABS[nextIndex];
+      const nextTab = tabs[nextIndex];
       setActiveTab(nextTab.key);
       tabRefs.current[nextIndex]?.focus();
     }
@@ -130,7 +151,7 @@ export function MatchCentrePage() {
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan hover:text-lime transition-colors w-fit"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            All Matches
+            {t("match.allMatches")}
           </Link>
 
           {availableMatches.length > 0 && (
@@ -153,18 +174,18 @@ export function MatchCentrePage() {
         </div>
 
         {loading && !scoreboard ? (
-          <LoadingView message="Loading live match data..." />
+          <LoadingView message={t("match.loadingLiveData")} />
         ) : error && !scoreboard ? (
           <div className="space-y-4">
             <ErrorView message={error} onRetry={retry} />
             {activeMatchId !== "demo" && (
               <p className="text-center text-xs text-ink-secondary">
-                Looking for the live simulated match?{" "}
+                {t("match.lookingForDemo")}{" "}
                 <Link
                   to="/matches/demo"
                   className="font-semibold text-lime hover:underline"
                 >
-                  Open demo match
+                  {t("match.openDemoMatch")}
                 </Link>
               </p>
             )}
@@ -180,7 +201,7 @@ export function MatchCentrePage() {
             {overSummary.length > 0 && (
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
                 <span className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider text-ink-muted mr-1">
-                  Overs
+                  {t("match.overs")}
                 </span>
                 {overSummary.map((ov) => (
                   <div
@@ -205,9 +226,9 @@ export function MatchCentrePage() {
             <div
               className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 border-b border-line pb-3"
               role="tablist"
-              aria-label="Match Centre sections"
+              aria-label={t("tabs.ariaLabel")}
             >
-              {TABS.map((tab, idx) => {
+              {tabs.map((tab, idx) => {
                 const isSelected = activeTab === tab.key;
                 return (
                   <button
@@ -291,10 +312,10 @@ export function MatchCentrePage() {
                     </p>
                     <p className="flex items-center gap-1.5 text-xs text-ink-secondary">
                       <Radio className="h-3.5 w-3.5 shrink-0 text-lime" />
-                      Demo simulator · Live WebSocket feed
+                      {t("match.demoSimulatorFeed")}
                     </p>
                     <p className="text-xs text-ink-muted pt-2 border-t border-line font-mono tabular-nums">
-                      Extras: {scoreboard?.extras?.total ?? 0} (wd{" "}
+                      {t("scorecard.extras")} {scoreboard?.extras?.total ?? 0} (wd{" "}
                       {scoreboard?.extras?.wide ?? 0}, nb{" "}
                       {scoreboard?.extras?.noball ?? 0}, b{" "}
                       {scoreboard?.extras?.bye ?? 0}, lb{" "}
@@ -304,11 +325,33 @@ export function MatchCentrePage() {
                 </div>
 
                 <p className="rounded-xl border border-line bg-surface px-4 py-3 text-xs leading-relaxed text-ink-muted">
-                  All scores, commentary, predictions, rankings, fan chat, and
-                  Ask the Match answers come from the live backend API and
-                  native WebSocket stream. Match deliveries are generated by the
-                  built-in demo simulator (not a real-world official feed).
+                  {t("match.demoDisclaimer")}
                 </p>
+
+                {summaries.length > 0 && (
+                  <div className="rounded-xl border border-cyan/30 bg-surface p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white uppercase tracking-wide">
+                        <Sparkles className="h-3.5 w-3.5 text-cyan" />
+                        Innings Summary
+                      </span>
+                      <span className="font-mono text-[10px] text-ink-muted uppercase">
+                        {summaries[summaries.length - 1].source === "llm"
+                          ? "AI Summary"
+                          : "Match Facts"}
+                      </span>
+                    </div>
+                    <p className="font-mono text-[10px] text-cyan">
+                      Cycle {summaries[summaries.length - 1].cycle} · Innings{" "}
+                      {summaries[summaries.length - 1].innings}
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-ink-secondary leading-relaxed list-disc pl-4">
+                      {(summaries[summaries.length - 1].highlights || []).map((line, i) => (
+                        <li key={i}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </aside>
             </div>
           </>

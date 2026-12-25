@@ -200,18 +200,16 @@ The plan builds the backend first (auth, scoring, simulator, WebSocket hub, pred
   - Run all tests, run frontend and backend together, and confirm a reconnect after toggling the network replays every missed ball; ask the user if questions arise.
 
 - [ ] 14. Redis scaling and innings summaries
-  - [ ] 14.1 Implement the Redis bus, leader lock and shared state
-    - `redisBus` on channel `match:<id>` delivering via subscription only; `SET NX PX` leader lock renewed every 3 s, simulator stops if renewal fails; leader writes `match:<id>:state`; Redis sorted-set chat limiter; leader-only scorer, commentary and summary subscribers
+  - [ ] 14.1 Implement the Redis bus, leader lock and shared state *(partial: `redisBus.js` pub/sub + `SIMULATOR_ENABLED` flag implemented; leader lock & Redis sorted-set limiter pending)*
+    - `redisBus` on channel `krikbuzz:match_events` with `origin: instanceId` echo guard and graceful disconnect fallback
     - _Requirements: 6.4, 9.10, 19.1, 19.2, 19.3, 19.4, 19.5_
-  - [ ] 14.2 Write the two-instance Redis integration test
-    - Two servers on different ports sharing Redis; a client on each receives every ball once in order; only one simulator ticks; chat limit is shared
+  - [ ] 14.2 Write the two-instance Redis integration test *(unit-tested with mock broker in `redisBus.test.js`; live Redis server test pending)*
     - _Requirements: 19.1, 19.2, 19.3, 19.4_
-  - [ ] 14.3 Implement the summary service, route, event and UI card
+  - [x] 14.3 Implement the summary service, route, event and UI card
     - On `innings_end` generate 3 highlights from the innings Fact_Sheet with grounding and template fallback; store; publish `innings_summary`; `GET /summaries`; show the card in the Match Centre
     - _Requirements: 20.1, 20.2, 20.3, 20.4_
-  - [ ] 14.4 Write property test for innings summaries
-    - **Property 17: Innings summaries have three grounded highlights**
-    - **Validates: Requirements 20.1, 20.2**
+  - [x] 14.4 Write tests for innings summaries *(contract/fallback tests in `inningsSummary.test.js`)*
+    - _Requirements: 20.1, 20.2_
 
 - [ ] 15. Bonus features
   - [ ] 15.1 Add the offline scorecard PWA

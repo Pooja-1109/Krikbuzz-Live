@@ -1,11 +1,6 @@
 import { useState } from "react";
+import { useLanguage } from "../../context/LanguageContext.jsx";
 import { EmptyView } from "../StateViews.jsx";
-
-const FILTERS = [
-  { key: "all", label: "All" },
-  { key: "boundaries", label: "Boundaries" },
-  { key: "wickets", label: "Wickets" },
-];
 
 function formatBadge(ball) {
   if (ball.wicket) return "W";
@@ -43,7 +38,14 @@ function formatHeadline(ball) {
 }
 
 export function CommentaryPanel({ balls = [] }) {
+  const { t } = useLanguage();
   const [filter, setFilter] = useState("all");
+
+  const filters = [
+    { key: "all", label: t("commentary.all") },
+    { key: "boundaries", label: t("commentary.boundaries") },
+    { key: "wickets", label: t("commentary.wickets") },
+  ];
 
   const ordered = [...balls].reverse();
   const items = ordered.filter((ball) => {
@@ -52,19 +54,22 @@ export function CommentaryPanel({ balls = [] }) {
     return true;
   });
 
+  const activeFilterLabel =
+    filters.find((f) => f.key === filter)?.label.toLowerCase() || filter;
+
   return (
     <div className="rounded-xl bg-surface border border-line overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-line">
         <h2 className="text-base font-bold text-white">
-          Ball-by-Ball Commentary
+          {t("commentary.title")}
         </h2>
 
         <div
           className="flex items-center gap-1"
           role="group"
-          aria-label="Filter commentary"
+          aria-label={t("commentary.filterAria")}
         >
-          {FILTERS.map((f) => (
+          {filters.map((f) => (
             <button
               key={f.key}
               type="button"
@@ -85,13 +90,13 @@ export function CommentaryPanel({ balls = [] }) {
       {balls.length === 0 ? (
         <div className="p-4">
           <EmptyView
-            title="Waiting for first ball"
-            message="Live deliveries and AI commentary will appear here automatically."
+            title={t("commentary.waitingTitle")}
+            message={t("commentary.waitingMessage")}
           />
         </div>
       ) : items.length === 0 ? (
         <p className="px-5 py-8 text-center text-sm text-ink-muted">
-          No {filter} recorded yet.
+          {t("commentary.noneFilter", { filter: activeFilterLabel })}
         </p>
       ) : (
         <ul className="divide-y divide-line">
@@ -124,7 +129,7 @@ export function CommentaryPanel({ balls = [] }) {
                   </p>
                 ) : (
                   <p className="text-xs italic text-ink-muted">
-                    Generating commentary...
+                    {t("commentary.generating")}
                   </p>
                 )}
               </div>

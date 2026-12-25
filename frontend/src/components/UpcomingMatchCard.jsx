@@ -3,6 +3,7 @@ import heroActionImg from "../assets/images/hero-action.webp";
 import heroStadiumImg from "../assets/images/hero-stadium.webp";
 import matchWankhedeImg from "../assets/images/match-wankhede.webp";
 import mcgStadiumImg from "../assets/images/stadium-mcg.webp";
+import { useLanguage } from "../context/LanguageContext.jsx";
 import { SafeImage } from "./SafeImage.jsx";
 
 const STADIUM_BACKDROPS = [
@@ -48,36 +49,44 @@ export function findVerifiedTeamLogo(teamName, teamInfo = []) {
   const info = teamInfo.find(
     (t) => t?.name && t.name.toLowerCase() === String(teamName || "").toLowerCase()
   );
-  if (
-    info?.img &&
-    /^https?:\/\//i.test(info.img) &&
-    !info.img.includes("icon512.png")
-  ) {
-    return info.img;
+  if (!info?.img || !/^https?:\/\//i.test(info.img) || info.img.includes("icon512.png")) {
+    return null;
   }
-  return null;
+  // Request crisp 240px thumbnail from CricAPI CDN (prevents blurry 48px upscaling)
+  if (info.img.includes("g.cricapi.com/iapi/")) {
+    try {
+      const parsed = new URL(info.img);
+      parsed.searchParams.set("w", "240");
+      return parsed.toString();
+    } catch {
+      return info.img;
+    }
+  }
+  return info.img;
 }
 
-export function formatLocalStart(dateTimeGMT, fallbackDate) {
+export function formatLocalStart(dateTimeGMT, fallbackDate, locale = undefined, tbcLabel = "Schedule TBC") {
   if (dateTimeGMT) {
     const iso = String(dateTimeGMT).includes("Z")
       ? dateTimeGMT
       : `${dateTimeGMT}Z`;
     const parsed = new Date(iso);
     if (!Number.isNaN(parsed.getTime())) {
-      return parsed.toLocaleString(undefined, {
+      const formatted = parsed.toLocaleString(locale || "en-IN", {
+        timeZone: "Asia/Kolkata",
         weekday: "short",
         month: "short",
         day: "numeric",
         hour: "2-digit",
         minute: "2-digit",
       });
+      return `${formatted} IST`;
     }
   }
-  return fallbackDate || "Schedule TBC";
+  return fallbackDate || tbcLabel;
 }
 
-export function computeCountdown(dateTimeGMT, nowMs = Date.now()) {
+export function computeCountdown(dateTimeGMT, nowMs = Date.now(), t = null) {
   if (!dateTimeGMT) return null;
   const iso = String(dateTimeGMT).includes("Z")
     ? dateTimeGMT
@@ -90,32 +99,32 @@ export function computeCountdown(dateTimeGMT, nowMs = Date.now()) {
   const days = Math.floor(totalMin / 1440);
   const hours = Math.floor((totalMin % 1440) / 60);
   const mins = totalMin % 60;
-  if (days > 0) return `In ${days}d ${hours}h`;
-  if (hours > 0) return `In ${hours}h ${mins}m`;
-  return `In ${Math.max(1, mins)}m`;
+  if (days > 0) return t ? t("upcoming.inDaysHours", { d: days, h: hours }) : `In ${days}d ${hours}h`;
+  if (hours > 0) return t ? t("upcoming.inHoursMins", { h: hours, m: mins }) : `In ${hours}h ${mins}m`;
+  return t ? t("upcoming.inMins", { m: Math.max(1, mins) }) : `In ${Math.max(1, mins)}m`;
 }
 
-function CircularTeamEmblem({ name, teamInfo, accent = "lime" }) {
+function TeamHeroVisual({ name, teamInfo, accent = "coral" }) {
   const logo = findVerifiedTeamLogo(name, teamInfo);
   const code = teamShortCode(name, teamInfo);
   const ringClass =
-    accent === "lime"
-      ? "ring-lime/55 shadow-[0_0_24px_rgba(182,240,66,0.22)]"
-      : "ring-cyan/55 shadow-[0_0_24px_rgba(56,189,248,0.22)]";
+    accent === "coral"
+      ? "ring-coral/75 shadow-[0_0_28px_rgba(255,107,53,0.34)]"
+      : "ring-cyan/75 shadow-[0_0_28px_rgba(34,211,238,0.34)]";
   const crestGrad =
-    accent === "lime"
-      ? "from-[#17362b] via-[#122b3d] to-[#0d1c30]"
-      : "from-[#132f4f] via-[#152843] to-[#0d1c30]";
+    accent === "coral"
+      ? "from-[#5e233b] via-[#342054] to-[#0f1f3d]"
+      : "from-[#12487a] via-[#1c2f63] to-[#0d1d38]";
 
   if (logo) {
     return (
       <span
-        className={`relative h-16 w-16 sm:h-[74px] sm:w-[74px] inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ${ringClass} p-1.5 transition-transform duration-300 group-hover:scale-105`}
+        className={`relative h-20 w-20 sm:h-24 sm:w-24 inline-flex shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white ring-2 ${ringClass} p-2 transition-transform duration-300 group-hover:scale-105`}
       >
         <SafeImage
           src={logo}
           alt={`${name} team logo`}
-          className="h-full w-full rounded-full object-contain"
+          className="h-full w-full object-contain"
         />
       </span>
     );
@@ -123,7 +132,7 @@ function CircularTeamEmblem({ name, teamInfo, accent = "lime" }) {
 
   return (
     <span
-      className={`relative h-16 w-16 sm:h-[74px] sm:w-[74px] inline-flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${crestGrad} ring-2 ${ringClass} font-broadcast text-xl sm:text-2xl font-extrabold tracking-wider text-white transition-transform duration-300 group-hover:scale-105`}
+      className={`relative h-20 w-20 sm:h-24 sm:w-24 inline-flex shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${crestGrad} ring-2 ${ringClass} font-broadcast text-2xl sm:text-3xl font-extrabold tracking-wider text-white transition-transform duration-300 group-hover:scale-105`}
       aria-hidden="true"
     >
       {code}
@@ -132,17 +141,20 @@ function CircularTeamEmblem({ name, teamInfo, accent = "lime" }) {
 }
 
 export function UpcomingMatchCard({ match, onSelect, onTeamClick }) {
+  const { t, locale } = useLanguage();
   const backdrop = pickStadiumBackdrop(match.id);
-  const teams =
-    match.teams?.length >= 2
-      ? match.teams
-      : [match.teams?.[0] || "TBC", "TBC"];
+  const teams = match.teams?.length >= 2 ? match.teams : [match.teams?.[0] || "", ""];
   const team1 = teams[0];
   const team2 = teams[1];
   const tournament = parseTournament(match.name);
   const matchLabel = parseMatchLabel(match.name);
-  const localTime = formatLocalStart(match.dateTimeGMT, match.date);
-  const countdown = computeCountdown(match.dateTimeGMT);
+  const localTime = formatLocalStart(
+    match.dateTimeGMT,
+    match.date,
+    locale,
+    t("upcoming.scheduleTbc")
+  );
+  const countdown = computeCountdown(match.dateTimeGMT, Date.now(), t);
   const formatLabel = match.matchType ? match.matchType.toUpperCase() : "MATCH";
 
   function handleKeyDown(e) {
@@ -158,82 +170,76 @@ export function UpcomingMatchCard({ match, onSelect, onTeamClick }) {
       tabIndex={0}
       onClick={() => onSelect?.(match)}
       onKeyDown={handleKeyDown}
-      aria-label={`Preview ${match.name}`}
-      className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-line/90 bg-gradient-to-br from-[#0f223d] via-[#0d1c33] to-[#0a1628] shadow-[0_10px_28px_rgba(3,9,20,0.45)] transition-all duration-300 hover:-translate-y-1 hover:border-lime/65 hover:shadow-[0_18px_40px_rgba(3,9,20,0.65)] focus:outline-none focus-visible:ring-2 focus-visible:ring-lime cursor-pointer"
+      aria-label={t("upcoming.previewAria", { name: match.name })}
+      className="group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-purple/35 bg-gradient-to-br from-[#1d1744] via-[#122249] to-[#0a1c38] shadow-[0_16px_38px_rgba(3,9,20,0.55)] transition-all duration-300 hover:-translate-y-1 hover:border-coral/80 hover:shadow-[0_24px_48px_rgba(3,9,20,0.72)] focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan cursor-pointer"
     >
-      {/* Atmospheric Verified Stadium Backdrop */}
+      {/* Vivid Stadium Background + Colourful Sports Event Gradient */}
       <div className="pointer-events-none absolute inset-0" aria-hidden="true">
         <SafeImage
           src={backdrop.src}
           alt=""
-          className="h-full w-full opacity-50 transition-transform duration-700 ease-out group-hover:scale-110"
+          className="h-full w-full opacity-55 transition-transform duration-700 ease-out group-hover:scale-110"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#081326]/85 via-[#09162b]/65 to-[#071121]/95" />
-        {/* Dual team ambient glow */}
-        <div className="absolute -left-10 top-1/2 -translate-y-1/2 h-40 w-40 rounded-full bg-lime/15 blur-3xl transition-opacity duration-500 group-hover:opacity-100 opacity-70" />
-        <div className="absolute -right-10 top-1/2 -translate-y-1/2 h-40 w-40 rounded-full bg-cyan/15 blur-3xl transition-opacity duration-500 group-hover:opacity-100 opacity-70" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#17123d]/82 via-[#102046]/55 to-[#061124]/95" />
+        <div className="absolute -left-14 top-1/2 -translate-y-1/2 h-48 w-48 rounded-full bg-coral/28 blur-3xl opacity-80 group-hover:opacity-100 transition-opacity" />
+        <div className="absolute -right-14 top-1/2 -translate-y-1/2 h-48 w-48 rounded-full bg-cyan/25 blur-3xl opacity-80 group-hover:opacity-100 transition-opacity" />
       </div>
 
-      {/* Accent top bar */}
+      {/* Vibrant top gradient bar */}
       <div
-        className="relative h-[3px] w-full bg-gradient-to-r from-lime via-cyan to-lime/50 opacity-80"
+        className="relative h-1 w-full bg-gradient-to-r from-coral via-purple to-cyan"
         aria-hidden="true"
       />
 
-      <div className="relative flex flex-1 flex-col justify-between p-4 sm:p-5 gap-4">
-        {/* Top Row: Format, Match Label, Countdown */}
+      <div className="relative flex flex-1 flex-col justify-between p-4 sm:p-5 gap-5">
+        {/* Top Metadata */}
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center rounded-md bg-lime px-2 py-0.5 font-mono text-[10px] font-bold text-canvas uppercase tracking-wide">
+              <span className="inline-flex items-center rounded-md bg-gradient-to-r from-coral to-[#ff8b3d] px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-white uppercase tracking-wide shadow-[0_4px_12px_rgba(255,107,53,0.35)]">
                 {formatLabel}
               </span>
               {matchLabel && (
-                <span className="inline-flex items-center rounded-md bg-[#0a172c]/80 border border-white/15 px-2 py-0.5 font-mono text-[10px] font-medium text-ink-secondary truncate max-w-[165px]">
+                <span className="inline-flex items-center rounded-md bg-[#0a162d]/80 border border-white/15 px-2 py-0.5 font-mono text-[10px] font-medium text-white/95 truncate max-w-[165px]">
                   {matchLabel}
                 </span>
               )}
             </div>
             {tournament && (
-              <p className="text-[11px] font-semibold text-white/90 line-clamp-1 drop-shadow">
+              <p className="text-[11px] font-semibold text-white/95 line-clamp-1 drop-shadow">
                 {tournament}
               </p>
             )}
           </div>
 
-          {countdown ? (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-cyan/15 border border-cyan/40 px-2.5 py-0.5 font-mono text-[10px] font-bold text-cyan whitespace-nowrap">
+          {countdown && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#0a162d]/88 border border-cyan/55 px-2.5 py-0.5 font-mono text-[10px] font-bold text-cyan whitespace-nowrap">
               <Clock className="h-3 w-3" />
               {countdown}
-            </span>
-          ) : (
-            <span className="shrink-0 rounded-full bg-cyan/15 border border-cyan/40 px-2.5 py-0.5 font-mono text-[10px] font-bold text-cyan uppercase">
-              {match.classification}
             </span>
           )}
         </div>
 
-        {/* Central Broadcast VS Arena */}
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3 py-3">
+        {/* Central Split Team VS Arena */}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3 py-2">
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               onTeamClick?.(match, team1);
             }}
-            className="flex flex-col items-center gap-2.5 text-center rounded-xl p-2 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-lime"
-            aria-label={`View ${team1} fixture preview`}
+            className="flex flex-col items-center gap-2.5 text-center rounded-xl p-1.5 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-coral"
+            aria-label={t("upcoming.teamPreviewAria", { team: team1 })}
           >
-            <CircularTeamEmblem name={team1} teamInfo={match.teamInfo} accent="lime" />
+            <TeamHeroVisual name={team1} teamInfo={match.teamInfo} accent="coral" />
             <span className="text-sm sm:text-base font-extrabold text-white leading-tight line-clamp-2 drop-shadow">
               {team1}
             </span>
           </button>
 
-          {/* Monumental VS emblem */}
-          <div className="relative flex flex-col items-center justify-center px-1">
-            <span className="inline-flex items-center justify-center rounded-xl bg-gradient-to-br from-[#0b192e]/95 to-[#152d4f]/95 border border-white/20 px-3 py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.5)]">
-              <span className="font-broadcast text-3xl sm:text-4xl font-extrabold italic tracking-tight bg-gradient-to-br from-lime via-white to-cyan bg-clip-text text-transparent leading-none pr-0.5">
+          <div className="flex flex-col items-center justify-center px-0.5">
+            <span className="inline-flex items-center justify-center rounded-2xl bg-gradient-to-br from-[#21194a] to-[#0f2950] border border-white/25 px-3.5 py-2 shadow-[0_10px_28px_rgba(0,0,0,0.55)]">
+              <span className="font-broadcast text-3xl sm:text-4xl font-extrabold italic tracking-tight bg-gradient-to-br from-coral via-white to-cyan bg-clip-text text-transparent leading-none pr-0.5">
                 VS
               </span>
             </span>
@@ -245,26 +251,26 @@ export function UpcomingMatchCard({ match, onSelect, onTeamClick }) {
               e.stopPropagation();
               onTeamClick?.(match, team2);
             }}
-            className="flex flex-col items-center gap-2.5 text-center rounded-xl p-2 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan"
-            aria-label={`View ${team2} fixture preview`}
+            className="flex flex-col items-center gap-2.5 text-center rounded-xl p-1.5 transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-cyan"
+            aria-label={t("upcoming.teamPreviewAria", { team: team2 })}
           >
-            <CircularTeamEmblem name={team2} teamInfo={match.teamInfo} accent="cyan" />
+            <TeamHeroVisual name={team2} teamInfo={match.teamInfo} accent="cyan" />
             <span className="text-sm sm:text-base font-extrabold text-white leading-tight line-clamp-2 drop-shadow">
               {team2}
             </span>
           </button>
         </div>
 
-        {/* Footer Info Strip */}
-        <div className="space-y-2 rounded-xl bg-[#071120]/75 border border-white/10 px-3.5 py-2.5 backdrop-blur-sm">
-          <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-white/90">
-            <span className="inline-flex items-center gap-1.5 truncate">
+        {/* Bottom Info & View Match Button */}
+        <div className="space-y-2 rounded-2xl bg-[#071124]/82 border border-white/14 px-3 py-2.5 sm:px-3.5 sm:py-3 backdrop-blur-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-white/95">
+            <span className="inline-flex min-w-0 items-center gap-1.5">
               <CalendarDays className="h-3.5 w-3.5 shrink-0 text-cyan" />
               <span className="truncate">{localTime}</span>
             </span>
-            <span className="inline-flex items-center gap-1 text-lime font-semibold whitespace-nowrap">
-              Preview
-              <ArrowUpRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-electric to-purple px-2.5 sm:px-3 py-1 text-[11px] font-sans font-bold text-white whitespace-nowrap shadow-[0_4px_14px_rgba(59,130,246,0.35)] group-hover:from-coral group-hover:to-[#ff8b3d] transition-all">
+              View Match
+              <ArrowUpRight className="h-3.5 w-3.5" />
             </span>
           </div>
           {match.venue && (
@@ -283,20 +289,20 @@ export function UpcomingCardSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="h-72 rounded-2xl border border-line bg-surface p-5 flex flex-col justify-between animate-pulse"
+      className="h-80 rounded-2xl border border-line bg-surface p-5 flex flex-col justify-between animate-pulse"
     >
       <div className="flex justify-between">
-        <div className="h-5 w-24 rounded-md bg-surface-elevated" />
+        <div className="h-5 w-28 rounded-md bg-surface-elevated" />
         <div className="h-5 w-16 rounded-full bg-surface-elevated" />
       </div>
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 py-4">
         <div className="flex flex-col items-center gap-2.5">
-          <div className="h-16 w-16 rounded-full bg-surface-elevated" />
+          <div className="h-20 w-20 rounded-2xl bg-surface-elevated" />
           <div className="h-4 w-20 rounded bg-surface-elevated" />
         </div>
-        <div className="h-10 w-12 rounded-xl bg-surface-elevated" />
+        <div className="h-12 w-14 rounded-2xl bg-surface-elevated" />
         <div className="flex flex-col items-center gap-2.5">
-          <div className="h-16 w-16 rounded-full bg-surface-elevated" />
+          <div className="h-20 w-20 rounded-2xl bg-surface-elevated" />
           <div className="h-4 w-20 rounded bg-surface-elevated" />
         </div>
       </div>

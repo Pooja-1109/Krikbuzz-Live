@@ -10,6 +10,14 @@ function isQuotaError(reason = "") {
   return /limit|quota|blocked|exceeded|hits/i.test(String(reason));
 }
 
+function parseRetryAfterMs(reason = "") {
+  const minMatch = String(reason).match(/blocked\s+for\s+(\d+)\s*min/i);
+  if (minMatch) return Number(minMatch[1]) * 60_000;
+  const hrMatch = String(reason).match(/blocked\s+for\s+(\d+)\s*h(?:our|r)/i);
+  if (hrMatch) return Number(hrMatch[1]) * 3_600_000;
+  return null;
+}
+
 function isAuthError(reason = "") {
   return /invalid\s*api\s*key|unauthoriz|forbidden|key\s*not\s*found/i.test(
     String(reason)
@@ -55,9 +63,13 @@ export function createCricketDataClient({
         });
 
         if (res.status === 429) {
+          const retryAfterHeader = Number(res.headers?.get?.("retry-after"));
           const err = new Error("CricketData API rate limit reached");
           err.code = "CRICKET_API_QUOTA";
           err.status = 429;
+          if (Number.isFinite(retryAfterHeader) && retryAfterHeader > 0) {
+            err.retryAfterMs = retryAfterHeader * 1000;
+          }
           throw err;
         }
         if (res.status === 401 || res.status === 403) {
@@ -95,6 +107,9 @@ export function createCricketDataClient({
           if (isQuotaError(reason)) {
             err.code = "CRICKET_API_QUOTA";
             err.status = 429;
+            err.providerReason = reason;
+            const parsedMs = parseRetryAfterMs(reason);
+            if (parsedMs) err.retryAfterMs = parsedMs;
           } else if (isAuthError(reason)) {
             err.code = "CRICKET_API_AUTH";
             err.status = 502;
@@ -110,7 +125,8 @@ export function createCricketDataClient({
           info: json.info ?? null,
         };
       } catch (err) {
-        if (err?.code?.startsWith("CRICKET_API_") && err.code !== "CRICKET_API_UPSTREAM") {
+        const isStringCode = typeof err?.code === "string";
+        if (isStringCode && err.code.startsWith("CRICKET_API_") && err.code !== "CRICKET_API_UPSTREAM") {
           throw err;
         }
 

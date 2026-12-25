@@ -18,6 +18,7 @@ export const askSchema = z.object({
     .trim()
     .min(1, "Question is required")
     .max(300, "Question must be 300 characters or fewer"),
+  lang: z.string().optional(),
 });
 
 const UNSUPPORTED_PATTERNS = [
@@ -84,6 +85,9 @@ export function routeIntent(question, factSheet = null) {
   }
   if (/\bfall\s+of\s+wickets?|fow|dismissals?|who\s+got\s+out\b/i.test(text)) {
     return { intent: "fall_of_wickets", playerName: null };
+  }
+  if (/\b(previous|last)\s+over\b/i.test(text)) {
+    return { intent: "previous_over", playerName: null };
   }
   if (/\blast\s+(three|3)\s+overs?|per\s+over|recent\s+overs?|over\s+by\s+over\b/i.test(text)) {
     return { intent: "per_over", playerName: null };
@@ -182,6 +186,32 @@ export function templateAnswer(intent, factSheet, playerName = null) {
         "."
       );
 
+    case "previous_over": {
+      if (!factSheet.perOverRuns?.length) {
+        return "No completed over data is available yet.";
+      }
+      const completedIdx = Math.floor((factSheet.legalBalls ?? 0) / 6) - 1;
+      const target =
+        factSheet.inningsComplete
+          ? factSheet.perOverRuns[factSheet.perOverRuns.length - 1]
+          : factSheet.perOverRuns.find((o) => o.over === completedIdx) ||
+            factSheet.perOverRuns[factSheet.perOverRuns.length - 1];
+      const wicketsInOver = (factSheet.fallOfWickets || []).filter((f) => {
+        const [ovStr, ballStr] = String(f.over || "").split(".");
+        const ovNum = Number(ovStr);
+        const ballNum = Number(ballStr);
+        const recordedOver = ballNum === 0 && ovNum > 0 ? ovNum - 1 : ovNum;
+        return recordedOver === target.over;
+      }).length;
+      const wicketText =
+        wicketsInOver === 0
+          ? "no wickets fell"
+          : wicketsInOver === 1
+            ? "1 wicket fell"
+            : `${wicketsInOver} wickets fell`;
+      return `In Over ${target.displayOver}, ${target.runs} runs were scored and ${wicketText}.`;
+    }
+
     case "per_over":
       if (!factSheet.lastThreeOvers?.length) {
         return "No over totals are recorded yet.";
@@ -248,6 +278,8 @@ export function createAskService({
     }
 
     const { question } = parsed.data;
+    const langInstruction =
+      "Respond in simple, clear, understandable English. Keep player names, team names, tournament names, cricket terminology (T20, ODI, CRR, RRR), and numbers accurate and unchanged.";
 
     const match = await repos.matches.findById(matchId);
     if (!match) {
@@ -283,7 +315,7 @@ export function createAskService({
     if (llm && typeof llm.complete === "function") {
       try {
         const result = await llm.complete({
-          system: SYSTEM_PROMPT,
+          system: `${SYSTEM_PROMPT}\n${langInstruction}`,
           user: `Fact Sheet:\n${JSON.stringify(factSheet)}\n\n<question>\n${question}\n</question>`,
           json: true,
           timeoutMs,
@@ -316,6 +348,8 @@ export function createAskService({
     }
 
     const { question } = parsed.data;
+    const langInstruction =
+      "Respond in simple, clear, understandable English. Keep player names, team names, tournament names, cricket terminology (T20, ODI, CRR, RRR), and numbers accurate and unchanged.";
 
     if (!cricketService) {
       throw new AppError(503, "CRICKET_API_UNAVAILABLE", "Match data provider is unavailable.");
@@ -427,11 +461,15 @@ export function createAskService({
     function buildRealFallback() {
       switch (effectiveIntent) {
         case "score":
+          if (!scoreSummary) {
+            return {
+              answer: `No score data is available yet for ${match.name}. Status: ${match.status}.`,
+              source: "unavailable",
+            };
+          }
           return {
-            answer: scoreSummary
-              ? `${match.name} — ${scoreSummary}. Status: ${match.status}.`
-              : `No score data is available yet for ${match.name}. Status: ${match.status}.`,
-            source: scoreSummary ? "calculated" : "unavailable",
+            answer: `${match.name} — ${scoreSummary}. Status: ${match.status}.`,
+            source: "calculated",
           };
         case "status":
           return {
@@ -514,6 +552,7 @@ export function createAskService({
         case "extras":
         case "partnerships":
         case "fall_of_wickets":
+        case "previous_over":
         case "per_over":
           return {
             answer:
@@ -553,6 +592,7 @@ export function createAskService({
         const llmRes = await llm.complete({
           system: [
             SYSTEM_PROMPT,
+            langInstruction,
             "For summary-only provider matches, never invent players, top scorers, wickets breakdown, or active batting team.",
             "Do not output any numbers that do not appear in the Fact Sheet.",
           ].join(" "),

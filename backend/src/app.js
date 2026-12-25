@@ -13,6 +13,7 @@ import { createLlmProvider } from "./services/llm/provider.js";
 import { createNewsService } from "./services/news/service.js";
 import { createPredictionService } from "./services/predictionService.js";
 import { createRealMatchAiService } from "./services/realMatchAiService.js";
+import { createSummaryService } from "./services/summaryService.js";
 import { AppError } from "./utils/appError.js";
 
 export function createApp({
@@ -23,6 +24,7 @@ export function createApp({
   predictionService = null,
   chatService = null,
   askService = null,
+  summaryService = null,
   cricketService = null,
   newsService = null,
   realMatchAiService = null,
@@ -60,6 +62,9 @@ export function createApp({
     (repos ? createChatService({ repos, llm: resolvedLlm, bus }) : null);
   app.locals.askService =
     askService ?? (repos ? createAskService({ repos, llm: resolvedLlm }) : null);
+  app.locals.summaryService =
+    summaryService ??
+    (repos ? createSummaryService({ repos, llm: resolvedLlm, bus, aiEnabled: env.SIM_AI_COMMENTARY }) : null);
   app.locals.cricketService =
     cricketService ??
     createCricketDataService({

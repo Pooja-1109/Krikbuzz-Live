@@ -1,22 +1,42 @@
 import { ArrowUpRight, MapPin } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useLanguage } from "../context/LanguageContext.jsx";
 import { TeamCrest } from "./TeamCrest.jsx";
 
-function badgeMeta(classification) {
+function badgeMeta(classification, t) {
   if (classification === "LIVE") {
     return {
-      label: "LIVE",
+      label: t("status.LIVE"),
       cls: "bg-lime text-canvas font-bold",
       dot: true,
     };
   }
+  if (classification === "DELAYED") {
+    return {
+      label: t("status.DELAYED"),
+      cls: "bg-amber/20 text-amber border border-amber/35 font-semibold",
+      dot: false,
+    };
+  }
   if (classification === "UPCOMING") {
-    return { label: "UPCOMING", cls: "bg-cyan-soft text-cyan border border-cyan/30 font-semibold", dot: false };
+    return {
+      label: t("status.UPCOMING"),
+      cls: "bg-cyan-soft text-cyan border border-cyan/30 font-semibold",
+      dot: false,
+    };
   }
   if (classification === "COMPLETED") {
-    return { label: "COMPLETED", cls: "bg-surface-elevated text-ink-secondary font-semibold", dot: false };
+    return {
+      label: t("status.COMPLETED"),
+      cls: "bg-surface-elevated text-ink-secondary font-semibold",
+      dot: false,
+    };
   }
-  return { label: "UNKNOWN", cls: "bg-surface-elevated text-amber font-semibold", dot: false };
+  return {
+    label: t("status.UNKNOWN"),
+    cls: "bg-surface-elevated text-amber font-semibold",
+    dot: false,
+  };
 }
 
 function teamAbbrev(name) {
@@ -34,7 +54,8 @@ function formatScore(score) {
 }
 
 export function RealMatchCard({ match }) {
-  const badge = badgeMeta(match.classification);
+  const { t } = useLanguage();
+  const badge = badgeMeta(match.classification, t);
   const teamNames = match.teams?.length ? match.teams : [match.name];
 
   return (
@@ -70,7 +91,7 @@ export function RealMatchCard({ match }) {
                 className="flex items-center justify-between gap-2 text-xs"
               >
                 <span className="text-ink-secondary truncate">
-                  {s.inning || `Innings ${idx + 1}`}
+                  {s.inning || t("match.inningsLabel", { n: idx + 1 })}
                 </span>
                 <span className="font-mono font-bold text-lime shrink-0">
                   {formatScore(s)}

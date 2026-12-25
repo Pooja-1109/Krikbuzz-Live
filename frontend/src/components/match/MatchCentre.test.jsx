@@ -11,6 +11,7 @@ import { PredictionsPanel } from "./PredictionsPanel.jsx";
 
 const apiMocks = vi.hoisted(() => ({
   fetchMatches: vi.fn(),
+  fetchMatchSummaries: vi.fn(),
   fetchMatchDetail: vi.fn(),
   fetchMatchBalls: vi.fn(),
   fetchChatHistory: vi.fn(),
@@ -29,6 +30,7 @@ const socketState = vi.hoisted(() => ({
 
 vi.mock("../../services/api.js", () => ({
   fetchMatches: apiMocks.fetchMatches,
+  fetchMatchSummaries: apiMocks.fetchMatchSummaries,
   fetchMatchDetail: apiMocks.fetchMatchDetail,
   fetchMatchBalls: apiMocks.fetchMatchBalls,
   fetchChatHistory: apiMocks.fetchChatHistory,
@@ -122,6 +124,7 @@ beforeEach(() => {
   apiMocks.fetchMatches.mockResolvedValue({
     matches: [{ id: "demo", teamA: "India", teamB: "Australia" }],
   });
+  apiMocks.fetchMatchSummaries.mockResolvedValue({ summaries: [] });
   apiMocks.fetchMatchDetail.mockResolvedValue({
     match: { id: "demo", teamA: "India", teamB: "Australia" },
     scoreboard: DEMO_SCOREBOARD,

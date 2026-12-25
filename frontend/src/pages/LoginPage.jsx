@@ -2,9 +2,11 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BrandMark } from "../components/BrandMark.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
+import { useLanguage } from "../context/LanguageContext.jsx";
 
 export function LoginPage() {
   const { login } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = location.state?.from || "/";
@@ -23,7 +25,7 @@ export function LoginPage() {
       await login({ email, password });
       navigate(redirectTo, { replace: true });
     } catch (err) {
-      setError(err.message || "Unable to log in. Please try again.");
+      setError(err.message || t("auth.loginError"));
     } finally {
       setSubmitting(false);
     }
@@ -31,17 +33,15 @@ export function LoginPage() {
 
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:py-16">
-      <div className="rounded-2xl bg-surface border border-line p-6 sm:p-8 space-y-6">
+      <div className="rounded-2xl bg-surface border border-line p-6 sm:p-8 space-y-6 shadow-[0_14px_34px_rgba(3,9,20,0.45)]">
         <div className="space-y-3 text-center">
           <div className="flex justify-center">
             <BrandMark />
           </div>
           <h1 className="font-broadcast text-3xl font-extrabold text-white uppercase">
-            Log in
+            {t("auth.loginTitle")}
           </h1>
-          <p className="text-sm text-ink-secondary">
-            Sign in to submit over predictions and join live fan chat.
-          </p>
+          <p className="text-sm text-ink-secondary">{t("auth.loginSubtitle")}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -50,7 +50,7 @@ export function LoginPage() {
               htmlFor="login-email"
               className="block text-xs font-semibold text-ink-secondary"
             >
-              Email
+              {t("auth.email")}
             </label>
             <input
               id="login-email"
@@ -60,7 +60,7 @@ export function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full rounded-lg border border-line bg-canvas px-3.5 py-2.5 text-sm text-white placeholder:text-ink-muted focus:border-lime"
-              placeholder="you@example.com"
+              placeholder={t("auth.emailPlaceholder")}
             />
           </div>
 
@@ -69,7 +69,7 @@ export function LoginPage() {
               htmlFor="login-password"
               className="block text-xs font-semibold text-ink-secondary"
             >
-              Password
+              {t("auth.password")}
             </label>
             <input
               id="login-password"
@@ -79,7 +79,7 @@ export function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full rounded-lg border border-line bg-canvas px-3.5 py-2.5 text-sm text-white placeholder:text-ink-muted focus:border-lime"
-              placeholder="Enter your password"
+              placeholder={t("auth.passwordPlaceholder")}
             />
           </div>
 
@@ -95,16 +95,16 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-lime px-4 py-2.5 text-sm font-bold text-canvas transition-colors hover:bg-lime-dim disabled:opacity-60"
+            className="w-full rounded-xl bg-lime px-4 py-2.5 text-sm font-bold text-canvas transition-colors hover:bg-lime-dim disabled:opacity-60"
           >
-            {submitting ? "Logging in..." : "Log in"}
+            {submitting ? t("auth.loggingIn") : t("auth.loginTitle")}
           </button>
         </form>
 
         <p className="text-center text-xs text-ink-secondary">
-          New to Krikbuzz Live?{" "}
+          {t("auth.newHere")}{" "}
           <Link to="/signup" className="font-semibold text-cyan hover:text-lime">
-            Create an account
+            {t("auth.createAccountLink")}
           </Link>
         </p>
       </div>

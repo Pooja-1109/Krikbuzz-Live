@@ -1,3 +1,4 @@
+import { useLanguage } from "../../context/LanguageContext.jsx";
 import { TeamCrest } from "../TeamCrest.jsx";
 
 function teamCode(name) {
@@ -23,12 +24,12 @@ function getBallClass(label) {
   return "bg-surface-elevated text-ink-secondary";
 }
 
-function ConnectionPill({ status }) {
+function ConnectionPill({ status, t }) {
   if (status === "connected") {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-canvas/70 border border-lime/40 px-2.5 py-0.5 font-mono text-[11px] font-bold text-lime">
         <span className="h-1.5 w-1.5 rounded-full bg-lime animate-pulse-live" aria-hidden="true" />
-        Live
+        {t("status.connected")}
       </span>
     );
   }
@@ -39,7 +40,7 @@ function ConnectionPill({ status }) {
         className="inline-flex items-center gap-1.5 rounded-full bg-canvas/70 border border-amber/40 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber"
       >
         <span className="h-1.5 w-1.5 rounded-full bg-amber" aria-hidden="true" />
-        Reconnecting...
+        {t("status.reconnecting")}
       </span>
     );
   }
@@ -50,18 +51,19 @@ function ConnectionPill({ status }) {
         className="inline-flex items-center gap-1.5 rounded-full bg-canvas/70 border border-coral/40 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-coral"
       >
         <span className="h-1.5 w-1.5 rounded-full bg-coral" aria-hidden="true" />
-        Disconnected
+        {t("status.disconnected")}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-canvas/70 border border-line px-2.5 py-0.5 font-mono text-[11px] text-ink-muted">
-      Connecting...
+      {t("status.connecting")}
     </span>
   );
 }
 
 export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }) {
+  const { t } = useLanguage();
   if (!scoreboard) return null;
 
   const battingCode = teamCode(scoreboard.battingTeam);
@@ -81,11 +83,18 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-mono font-semibold text-cyan uppercase">
             {scoreboard.teamA} vs {scoreboard.teamB} ·{" "}
-            <span className="whitespace-nowrap">Innings {scoreboard.innings}</span> ·{" "}
-            <span className="whitespace-nowrap">Cycle {scoreboard.cycle}</span>{" "}
-            <span className="text-ink-muted whitespace-nowrap">· Demo</span>
+            <span className="whitespace-nowrap">
+              {t("match.inningsLabel", { n: scoreboard.innings })}
+            </span>{" "}
+            ·{" "}
+            <span className="whitespace-nowrap">
+              {t("match.cycleLabel", { n: scoreboard.cycle })}
+            </span>{" "}
+            <span className="text-ink-muted whitespace-nowrap">
+              · {t("match.demoTag")}
+            </span>
           </span>
-          <ConnectionPill status={connectionStatus} />
+          <ConnectionPill status={connectionStatus} t={t} />
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
@@ -95,7 +104,9 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
               <p className="text-sm font-medium text-ink-secondary truncate">
                 {scoreboard.battingTeam}{" "}
                 <span className="ml-1.5 font-mono text-[10px] font-bold text-lime uppercase">
-                  {scoreboard.status === "completed" ? "Final" : "Batting"}
+                  {scoreboard.status === "completed"
+                    ? t("status.final")
+                    : t("status.batting")}
                 </span>
               </p>
               <div
@@ -115,7 +126,7 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
           <div className="flex items-center gap-3 text-xs text-ink-secondary sm:text-right">
             <div>
               <p className="font-mono uppercase text-[10px] text-ink-muted">
-                Bowling
+                {t("status.bowling")}
               </p>
               <p className="font-semibold text-white">{scoreboard.bowlingTeam}</p>
             </div>
@@ -131,12 +142,15 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
               </p>
             ) : scoreboard.innings === 2 && scoreboard.target !== null ? (
               <p className="text-sm sm:text-base font-bold text-amber">
-                Target {scoreboard.target} · Need {scoreboard.runsRequired} off{" "}
-                {scoreboard.ballsRemaining} balls
+                {t("match.targetLine", {
+                  target: scoreboard.target,
+                  runs: scoreboard.runsRequired,
+                  balls: scoreboard.ballsRemaining,
+                })}
               </p>
             ) : (
               <p className="text-sm font-semibold text-ink-secondary">
-                Simulated demo match · Innings {scoreboard.innings} in progress
+                {t("match.demoInProgress", { innings: scoreboard.innings })}
               </p>
             )}
             <p className="font-mono text-xs text-ink-muted tabular-nums">
@@ -149,7 +163,7 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
                 </>
               ) : null}
               {scoreboard.partnership
-                ? ` · Partnership ${scoreboard.partnership.runs} (${scoreboard.partnership.balls})`
+                ? ` · ${t("match.partnership")} ${scoreboard.partnership.runs} (${scoreboard.partnership.balls})`
                 : ""}
             </p>
           </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { useLanguage } from "../../context/LanguageContext.jsx";
 import {
   fetchMyPredictions,
   fetchOpenPrediction,
@@ -8,26 +9,20 @@ import {
 } from "../../services/api.js";
 import { EmptyView, ErrorView, LoadingView } from "../StateViews.jsx";
 
-const BUCKETS = [
-  { key: "0-5", label: "0–5 runs" },
-  { key: "6-10", label: "6–10 runs" },
-  { key: "11+", label: "11+ runs" },
-];
-
-function friendlyPredictionError(err) {
+function friendlyPredictionError(err, t) {
   if (err?.code === "PREDICTION_LOCKED") {
-    return "This over is already locked because the first ball has been bowled.";
+    return t("predictions.errLocked");
   }
   if (err?.code === "PREDICTION_NOT_OPEN") {
-    return "This over is not open for predictions yet.";
+    return t("predictions.errNotOpen");
   }
   if (err?.code === "PREDICTION_DUPLICATE") {
-    return "You already submitted a prediction for this over.";
+    return t("predictions.errDuplicate");
   }
   if (err?.status === 401) {
-    return "Please log in to submit a prediction.";
+    return t("predictions.errAuth");
   }
-  return err?.message || "Could not submit prediction.";
+  return err?.message || t("predictions.errGeneric");
 }
 
 export function PredictionsPanel({
@@ -35,6 +30,7 @@ export function PredictionsPanel({
   livePredictionOpen = null,
 }) {
   const { user, token } = useAuth();
+  const { t } = useLanguage();
   const [openInfo, setOpenInfo] = useState(livePredictionOpen);
   const [myPredictions, setMyPredictions] = useState([]);
   const [totalPoints, setTotalPoints] = useState(0);
@@ -43,6 +39,12 @@ export function PredictionsPanel({
   const [submitError, setSubmitError] = useState("");
   const [submitSuccess, setSubmitSuccess] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const buckets = [
+    { key: "0-5", label: t("predictions.bucket05") },
+    { key: "6-10", label: t("predictions.bucket610") },
+    { key: "11+", label: t("predictions.bucket11") },
+  ];
 
   useEffect(() => {
     if (livePredictionOpen) {
@@ -65,11 +67,11 @@ export function PredictionsPanel({
         setTotalPoints(0);
       }
     } catch (err) {
-      setError(err.message || "Could not load predictions.");
+      setError(err.message || t("predictions.errGeneric"));
     } finally {
       setLoading(false);
     }
-  }, [matchId, token]);
+  }, [matchId, token, t]);
 
   useEffect(() => {
     loadData();
@@ -88,32 +90,36 @@ export function PredictionsPanel({
         token
       );
       setSubmitSuccess(
-        `Saved "${bucket}" for Innings ${openInfo.innings}, Over ${openInfo.over + 1}.`
+        t("predictions.saved", {
+          bucket,
+          innings: openInfo.innings,
+          over: openInfo.over + 1,
+        })
       );
       await loadData();
     } catch (err) {
-      setSubmitError(friendlyPredictionError(err));
+      setSubmitError(friendlyPredictionError(err, t));
     } finally {
       setSubmitting(false);
     }
   }
 
-  if (loading && !openInfo) return <LoadingView message="Loading predictions..." />;
+  if (loading && !openInfo) return <LoadingView message={t("predictions.loading")} />;
   if (error && !openInfo) return <ErrorView message={error} onRetry={loadData} />;
 
   return (
     <div className="rounded-xl bg-surface border border-line p-5 sm:p-6 space-y-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-line">
-        <h2 className="text-base font-bold text-white">Over Predictions</h2>
+        <h2 className="text-base font-bold text-white">{t("predictions.title")}</h2>
         <span className="font-mono text-[11px] text-cyan">
-          10 pts exact · 3 pts adjacent
+          {t("predictions.scoringRule")}
         </span>
       </div>
 
       {openInfo && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-canvas border border-line px-3.5 py-2.5 text-xs">
           <span className="font-semibold text-white">
-            Innings {openInfo.innings} · Over {openInfo.over + 1}
+            {t("match.inningsLabel", { n: openInfo.innings })} · Over {openInfo.over + 1}
           </span>
           <span
             className={`font-mono font-semibold ${
@@ -121,8 +127,10 @@ export function PredictionsPanel({
             }`}
           >
             {openInfo.open
-              ? "Window open"
-              : `Locked (${openInfo.reason || "PREDICTION_LOCKED"})`}
+              ? t("predictions.windowOpen")
+              : t("predictions.locked", {
+                  reason: openInfo.reason || "PREDICTION_LOCKED",
+                })}
           </span>
         </div>
       )}
@@ -130,14 +138,14 @@ export function PredictionsPanel({
       {!user ? (
         <p className="text-sm text-ink-secondary">
           <Link to="/login" className="font-semibold text-lime hover:underline">
-            Log in
+            {t("predictions.loginPrompt")}
           </Link>{" "}
-          to predict runs for the next over and compete on the leaderboard.
+          {t("predictions.loginPromptSuffix")}
         </p>
       ) : (
         <div className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {BUCKETS.map((b) => (
+            {buckets.map((b) => (
               <button
                 key={b.key}
                 type="button"
@@ -152,8 +160,10 @@ export function PredictionsPanel({
 
           {openInfo && !openInfo.open && (
             <p className="text-xs text-ink-muted">
-              Predictions are locked for Innings {openInfo.innings}, Over{" "}
-              {openInfo.over + 1}. The next window opens when this over finishes.
+              {t("predictions.lockedHelp", {
+                innings: openInfo.innings,
+                over: openInfo.over + 1,
+              })}
             </p>
           )}
 
@@ -173,16 +183,16 @@ export function PredictionsPanel({
       {user && (
         <div className="pt-4 border-t border-line space-y-2.5">
           <div className="flex items-center justify-between text-xs">
-            <h3 className="font-bold text-white">Your predictions</h3>
+            <h3 className="font-bold text-white">{t("predictions.yourPredictions")}</h3>
             <span className="font-mono font-bold text-lime">
-              Total: {totalPoints} pts
+              {t("predictions.totalPts", { n: totalPoints })}
             </span>
           </div>
 
           {myPredictions.length === 0 ? (
             <EmptyView
-              title="No predictions yet"
-              message="Pick a run bucket before the next over begins."
+              title={t("predictions.noneTitle")}
+              message={t("predictions.noneMessage")}
             />
           ) : (
             <ul className="divide-y divide-line text-xs tabular-nums">
@@ -196,7 +206,7 @@ export function PredictionsPanel({
                     <strong className="text-white">{p.bucket}</strong>
                   </span>
                   <span className="font-mono font-semibold text-lime">
-                    {p.scoredAt ? `${p.points} pts` : "Pending"}
+                    {p.scoredAt ? t("predictions.pts", { n: p.points }) : t("predictions.pending")}
                   </span>
                 </li>
               ))}

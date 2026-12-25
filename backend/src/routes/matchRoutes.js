@@ -4,6 +4,7 @@ import { getMatchChat, postMatchChat } from "../controllers/chatController.js";
 import {
   getMatch,
   getMatchBalls,
+  getMatchSummaries,
   listMatches,
   simulateMatch,
 } from "../controllers/matchController.js";
@@ -20,6 +21,7 @@ const router = Router();
 router.get("/", listMatches);
 router.get("/:id", getMatch);
 router.get("/:id/balls", getMatchBalls);
+router.get("/:id/summaries", getMatchSummaries);
 router.post("/:id/simulate", requireAuth, requireRole("admin"), simulateMatch);
 
 router.get("/:id/predictions/open", getOpenPrediction);

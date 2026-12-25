@@ -14,7 +14,8 @@ function getService(req) {
 
 export async function listRealCricketMatches(req, res, next) {
   try {
-    const payload = await getService(req).getMatches();
+    const forceRefresh = req.query.refresh === "1";
+    const payload = await getService(req).getMatches({ forceRefresh });
     const statusCode =
       !payload.configured || (payload.matches.length === 0 && payload.error && !payload.stale)
         ? payload.error?.code === "CRICKET_API_QUOTA"
@@ -29,7 +30,8 @@ export async function listRealCricketMatches(req, res, next) {
 
 export async function getRealCricketMatch(req, res, next) {
   try {
-    const result = await getService(req).getMatchById(req.params.id);
+    const forceRefresh = req.query.refresh === "1";
+    const result = await getService(req).getMatchById(req.params.id, { forceRefresh });
     if (!result.configured) {
       throw new AppError(
         503,
@@ -72,7 +74,7 @@ export async function getRealCricketPrediction(req, res, next) {
     if (!result.match) {
       throw new AppError(404, "MATCH_NOT_FOUND", `Real cricket match '${req.params.id}' was not found`);
     }
-    const prediction = await aiService.getPrediction(result.match);
+    const prediction = await aiService.getPrediction(result.match, req.query.lang);
     res.status(200).json(prediction);
   } catch (err) {
     next(err);
@@ -92,7 +94,7 @@ export async function getRealCricketAnalysis(req, res, next) {
     if (!result.match) {
       throw new AppError(404, "MATCH_NOT_FOUND", `Real cricket match '${req.params.id}' was not found`);
     }
-    const analysis = await aiService.getAnalysis(result.match);
+    const analysis = await aiService.getAnalysis(result.match, req.query.lang);
     res.status(200).json(analysis);
   } catch (err) {
     next(err);
@@ -106,7 +108,14 @@ export async function getRealCricketInsights(req, res, next) {
       throw new AppError(503, "AI_UNAVAILABLE", "Insights service is not initialized");
     }
     const list = await getService(req).getMatches();
-    const insights = await aiService.getInsights(list.matches || []);
+    const eligibleMatches = list.grouped
+      ? [
+          ...(list.grouped.live || []),
+          ...(list.grouped.upcoming || []),
+          ...(list.grouped.completed || []),
+        ]
+      : list.matches || [];
+    const insights = await aiService.getInsights(eligibleMatches, req.query.lang);
     res.status(200).json(insights);
   } catch (err) {
     next(err);

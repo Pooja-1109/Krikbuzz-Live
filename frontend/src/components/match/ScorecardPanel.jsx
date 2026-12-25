@@ -1,11 +1,14 @@
+import { useLanguage } from "../../context/LanguageContext.jsx";
 import { EmptyView } from "../StateViews.jsx";
 
 export function ScorecardPanel({ scoreboard }) {
+  const { t } = useLanguage();
+
   if (!scoreboard) {
     return (
       <EmptyView
-        title="No scorecard data yet"
-        message="Live batting and bowling cards appear once deliveries are recorded."
+        title={t("scorecard.noDataTitle")}
+        message={t("scorecard.noDataMessage")}
       />
     );
   }
@@ -20,7 +23,7 @@ export function ScorecardPanel({ scoreboard }) {
       <div className="rounded-xl bg-surface border border-line overflow-hidden">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 py-3.5 border-b border-line">
           <h2 className="text-base font-bold text-white">
-            {scoreboard.battingTeam} Batting
+            {t("scorecard.battingHeading", { team: scoreboard.battingTeam })}
           </h2>
           <span className="font-mono text-xs text-lime tabular-nums">
             {scoreboard.runs}/{scoreboard.wickets} ({scoreboard.overs} ov)
@@ -30,8 +33,8 @@ export function ScorecardPanel({ scoreboard }) {
         {batters.length === 0 ? (
           <div className="p-4">
             <EmptyView
-              title="Innings yet to begin"
-              message="Batters will appear after the first ball."
+              title={t("scorecard.inningsYetTitle")}
+              message={t("scorecard.inningsYetMessage")}
             />
           </div>
         ) : (
@@ -39,7 +42,7 @@ export function ScorecardPanel({ scoreboard }) {
             <table className="w-full text-left border-collapse text-xs sm:text-sm tabular-nums">
               <thead>
                 <tr className="font-mono text-[10px] uppercase tracking-wider text-ink-muted border-b border-line bg-canvas/50">
-                  <th className="px-5 py-2.5">Batter</th>
+                  <th className="px-5 py-2.5">{t("scorecard.batter")}</th>
                   <th className="px-2 py-2.5 text-right">R</th>
                   <th className="px-2 py-2.5 text-right">B</th>
                   <th className="px-2 py-2.5 text-right">4s</th>
@@ -61,7 +64,7 @@ export function ScorecardPanel({ scoreboard }) {
                           ) : null}
                         </p>
                         <p className="text-[11px] text-ink-muted">
-                          {b.out ? b.dismissal || "out" : "not out"}
+                          {b.out ? b.dismissal || t("scorecard.out") : t("scorecard.notOut")}
                         </p>
                       </td>
                       <td className="px-2 py-3 text-right font-mono font-bold text-lime">
@@ -89,12 +92,13 @@ export function ScorecardPanel({ scoreboard }) {
 
         <div className="px-5 py-3 border-t border-line bg-canvas/40 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary font-mono tabular-nums">
           <span>
-            Extras: <strong className="text-white">{extras.total ?? 0}</strong>{" "}
-            (wd {extras.wide ?? 0}, nb {extras.noball ?? 0}, b {extras.bye ?? 0}, lb{" "}
+            {t("scorecard.extras")}{" "}
+            <strong className="text-white">{extras.total ?? 0}</strong> (wd{" "}
+            {extras.wide ?? 0}, nb {extras.noball ?? 0}, b {extras.bye ?? 0}, lb{" "}
             {extras.legbye ?? 0})
           </span>
           <span>
-            Total:{" "}
+            {t("scorecard.total")}{" "}
             <strong className="text-lime">
               {scoreboard.runs}/{scoreboard.wickets}
             </strong>
@@ -106,15 +110,15 @@ export function ScorecardPanel({ scoreboard }) {
       <div className="rounded-xl bg-surface border border-line overflow-hidden">
         <div className="px-5 py-3.5 border-b border-line">
           <h2 className="text-base font-bold text-white">
-            {scoreboard.bowlingTeam} Bowling
+            {t("scorecard.bowlingHeading", { team: scoreboard.bowlingTeam })}
           </h2>
         </div>
 
         {bowlers.length === 0 ? (
           <div className="p-4">
             <EmptyView
-              title="No bowling figures yet"
-              message="Bowling spells update live after each ball."
+              title={t("scorecard.noBowlingTitle")}
+              message={t("scorecard.noBowlingMessage")}
             />
           </div>
         ) : (
@@ -122,7 +126,7 @@ export function ScorecardPanel({ scoreboard }) {
             <table className="w-full text-left border-collapse text-xs sm:text-sm tabular-nums">
               <thead>
                 <tr className="font-mono text-[10px] uppercase tracking-wider text-ink-muted border-b border-line bg-canvas/50">
-                  <th className="px-5 py-2.5">Bowler</th>
+                  <th className="px-5 py-2.5">{t("scorecard.bowler")}</th>
                   <th className="px-2 py-2.5 text-right">O</th>
                   <th className="px-2 py-2.5 text-right">R</th>
                   <th className="px-2 py-2.5 text-right">W</th>

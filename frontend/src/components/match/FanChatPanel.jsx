@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { useLanguage } from "../../context/LanguageContext.jsx";
 import { postChatMessage } from "../../services/api.js";
 import { EmptyView } from "../StateViews.jsx";
 
@@ -12,6 +13,7 @@ export function FanChatPanel({
   onMessageSent = null,
 }) {
   const { user, token } = useAuth();
+  const { t, locale } = useLanguage();
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
@@ -21,7 +23,7 @@ export function FanChatPanel({
     if (!token || sending) return;
     const trimmed = text.trim();
     if (!trimmed) {
-      setError("Please enter a message.");
+      setError(t("chat.emptyError"));
       return;
     }
 
@@ -35,13 +37,13 @@ export function FanChatPanel({
       }
     } catch (err) {
       if (err.status === 422 || err.code === "MESSAGE_BLOCKED") {
-        setError(err.message || "Message blocked by moderation.");
+        setError(err.message || t("chat.blockedError"));
       } else if (err.status === 429 || err.code === "RATE_LIMITED") {
-        setError(err.message || "Too many messages. Please wait a moment.");
+        setError(err.message || t("chat.rateError"));
       } else if (err.status === 401) {
-        setError("Please log in to send chat messages.");
+        setError(t("chat.authError"));
       } else {
-        setError(err.message || "Could not send message.");
+        setError(err.message || t("chat.genericError"));
       }
     } finally {
       setSending(false);
@@ -51,17 +53,19 @@ export function FanChatPanel({
   return (
     <div className="rounded-xl bg-surface border border-line overflow-hidden">
       <div className="flex items-baseline justify-between gap-2 px-5 py-4 border-b border-line">
-        <h2 className="text-base font-bold text-white">Fan Chat</h2>
+        <h2 className="text-base font-bold text-white">{t("chat.title")}</h2>
         <span className="font-mono text-[11px] text-ink-muted">
-          {messages.length} message{messages.length === 1 ? "" : "s"}
+          {messages.length === 1
+            ? t("chat.msgSingular", { n: messages.length })
+            : t("chat.msgPlural", { n: messages.length })}
         </span>
       </div>
 
       {messages.length === 0 ? (
         <div className="p-4">
           <EmptyView
-            title="No messages yet"
-            message="Start the conversation about the match."
+            title={t("chat.emptyTitle")}
+            message={t("chat.emptyMessage")}
           />
         </div>
       ) : (
@@ -74,7 +78,7 @@ export function FanChatPanel({
                 </span>
                 {msg.createdAt && (
                   <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-                    {new Date(msg.createdAt).toLocaleTimeString([], {
+                    {new Date(msg.createdAt).toLocaleTimeString(locale || undefined, {
                       hour: "2-digit",
                       minute: "2-digit",
                     })}
@@ -93,14 +97,14 @@ export function FanChatPanel({
         {!user ? (
           <p className="text-xs text-ink-secondary">
             <Link to="/login" className="font-semibold text-lime hover:underline">
-              Log in
+              {t("chat.loginLink")}
             </Link>{" "}
-            to join the live fan chat.
+            {t("chat.loginSuffix")}
           </p>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-2">
             <label htmlFor="chat-message-input" className="sr-only">
-              Chat message
+              {t("chat.inputLabel")}
             </label>
             <div className="flex gap-2">
               <input
@@ -110,7 +114,7 @@ export function FanChatPanel({
                 value={text}
                 disabled={sending}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="Share your thoughts on the over..."
+                placeholder={t("chat.placeholder")}
                 className="flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-white placeholder:text-ink-muted focus:border-lime"
               />
               <button
@@ -118,7 +122,7 @@ export function FanChatPanel({
                 disabled={sending}
                 className="rounded-lg bg-lime px-4 py-2 text-xs font-bold text-canvas hover:bg-lime-dim disabled:opacity-60 transition-colors"
               >
-                {sending ? "Sending..." : "Send"}
+                {sending ? t("chat.sending") : t("chat.send")}
               </button>
             </div>
 

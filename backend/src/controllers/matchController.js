@@ -127,6 +127,29 @@ export async function getMatchBalls(req, res, next) {
   }
 }
 
+export async function getMatchSummaries(req, res, next) {
+  try {
+    const { repos, summaryService } = req.app.locals;
+    const match = await repos.matches.findById(req.params.id);
+    if (!match) {
+      throw new AppError(
+        404,
+        "MATCH_NOT_FOUND",
+        `Match '${req.params.id}' was not found`
+      );
+    }
+
+    const summaries = summaryService
+      ? await summaryService.listByMatch(match.id)
+      : repos.summaries
+        ? await repos.summaries.listByMatch(match.id)
+        : [];
+    res.status(200).json({ summaries });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function simulateMatch(req, res, next) {
   try {
     const { repos, simulator } = req.app.locals;

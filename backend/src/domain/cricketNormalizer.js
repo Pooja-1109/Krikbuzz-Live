@@ -1,15 +1,19 @@
 const COMPLETED_RE =
   /\bwon by\b|\bmatch tied\b|\bno result\b|\babandoned\b|\bmatch drawn\b|\bdraw\b|\bcalled off\b|\bwalkover\b|\bmatch ended\b|\bcancelled\b|\bcanceled\b/i;
 
+const DELAYED_RE =
+  /\b(rain\s+delay|match\s+delayed|play\s+delayed|start\s+delayed|toss\s+delayed|delayed\s+due|bad\s+light|wet\s+outfield|interrupted|rain\s+stops?\s+play|covers\s+are\s+on|match\s+reduced.*delay)\b/i;
+
 const UPCOMING_RE =
-  /\bmatch not started\b|\bmatch starts at\b|\bstarts at\b|\bupcoming\b|\bscheduled\b|\btoss\b.*\bdelayed\b/i;
+  /\bmatch not started\b|\bmatch starts at\b|\bstarts at\b|\bupcoming\b|\bscheduled\b/i;
 
 const ACTIVE_PLAY_RE =
-  /\bin progress\b|\blive\b|\bneed\b|\bneeds\b|\btrail\b|\blead\b|\binnings break\b|\bstumps\b|\blunch\b|\btea\b|\bdrinks\b|\brain delay\b|\bbad light\b|\bopt to\b|\belected to\b|\bchose to\b|\bbat first\b|\bbowl first\b|\bday\s+\d+\b|\bsession\b|\brequired\b|\bwon the toss\b/i;
+  /\bin progress\b|\blive\b|\bneed\b|\bneeds\b|\btrail\b|\blead\b|\binnings break\b|\bstumps\b|\blunch\b|\btea\b|\bdrinks\b|\bopt to\b|\belected to\b|\bchose to\b|\bbat first\b|\bbowl first\b|\bday\s+\d+\b|\bsession\b|\brequired\b|\bwon the toss\b/i;
 
 /**
  * Strictly classifies a CricketData/CricAPI match without assuming every
  * entry in /currentMatches is LIVE. Ambiguous states always become UNKNOWN.
+ * Supported states: LIVE, UPCOMING, COMPLETED, DELAYED, UNKNOWN.
  */
 export function classifyCricketMatch(raw) {
   if (!raw || typeof raw !== "object") return "UNKNOWN";
@@ -21,6 +25,11 @@ export function classifyCricketMatch(raw) {
 
   if (ended || COMPLETED_RE.test(status)) {
     return "COMPLETED";
+  }
+
+  // Explicit provider delay / interruption state (never inferred solely from clock)
+  if (DELAYED_RE.test(status)) {
+    return "DELAYED";
   }
 
   // Conflicting signals (e.g., matchStarted=true with "Match starts at...") -> UNKNOWN
@@ -46,6 +55,132 @@ export function classifyCricketMatch(raw) {
   return "UNKNOWN";
 }
 
+const EXPECTED_MAX_DURATION_MIN = {
+  t10: 120,
+  t20: 210,
+  t20i: 210,
+  odi: 540,
+  list_a: 540,
+};
+
+/**
+ * Computes honest freshness/staleness metadata for a live/delayed match without
+ * altering the provider's official status or inventing scores.
+ */
+export function computeMatchFreshness(
+  match,
+  { scoreChangedAt = null, staleCache = false, nowMs = Date.now() } = {}
+) {
+  const startIso = match?.dateTimeGMT
+    ? String(match.dateTimeGMT).includes("Z")
+      ? match.dateTimeGMT
+      : `${match.dateTimeGMT}Z`
+    : null;
+  const startMs = startIso ? Date.parse(startIso) : NaN;
+  const elapsedMinutesSinceStart =
+    !Number.isNaN(startMs) && startMs <= nowMs
+      ? Math.round((nowMs - startMs) / 60_000)
+      : null;
+
+  const changedMs = scoreChangedAt ? Date.parse(scoreChangedAt) : NaN;
+  const scoreAgeMinutes =
+    !Number.isNaN(changedMs) && changedMs <= nowMs
+      ? Math.round((nowMs - changedMs) / 60_000)
+      : null;
+
+  if (staleCache) {
+    return {
+      scoreChangedAt,
+      scoreAgeMinutes,
+      elapsedMinutesSinceStart,
+      isDataStale: true,
+      staleReason: "cached_error",
+    };
+  }
+
+  if (match?.classification === "LIVE") {
+    const maxMin = EXPECTED_MAX_DURATION_MIN[match.matchType] ?? null;
+    if (maxMin && elapsedMinutesSinceStart !== null && elapsedMinutesSinceStart > maxMin) {
+      return {
+        scoreChangedAt,
+        scoreAgeMinutes,
+        elapsedMinutesSinceStart,
+        isDataStale: true,
+        staleReason: "past_expected_duration",
+      };
+    }
+    if (scoreAgeMinutes !== null && scoreAgeMinutes >= 15) {
+      return {
+        scoreChangedAt,
+        scoreAgeMinutes,
+        elapsedMinutesSinceStart,
+        isDataStale: true,
+        staleReason: "no_score_updates",
+      };
+    }
+  }
+
+  return {
+    scoreChangedAt,
+    scoreAgeMinutes,
+    elapsedMinutesSinceStart,
+    isDataStale: match?.classification === "DELAYED",
+    staleReason: match?.classification === "DELAYED" ? "provider_delayed" : null,
+  };
+}
+
+const PLACEHOLDER_TEAM_RE =
+  /^(tbc|tbd|tba|unknown|n\/a|none|null|to be (?:decided|confirmed|announced)|winner\b.*|loser\b.*|qualifier\b.*|\?+|-+)$/i;
+
+export function isPlaceholderTeamName(name) {
+  const clean = String(name || "").trim();
+  if (!clean || clean.length < 2) return true;
+  return PLACEHOLDER_TEAM_RE.test(clean);
+}
+
+/**
+ * Strict guard ensuring Upcoming Matches contains ONLY real CricketData
+ * future fixtures with two confirmed, non-placeholder teams.
+ */
+export function isConfirmedUpcomingMatch(match, nowMs = Date.now()) {
+  if (!match || typeof match !== "object") return false;
+  if (match.source !== "cricketdata") return false;
+  if (match.classification !== "UPCOMING") return false;
+  const teams = Array.isArray(match.teams) ? match.teams : [];
+  if (teams.length < 2) return false;
+  if (isPlaceholderTeamName(teams[0]) || isPlaceholderTeamName(teams[1])) {
+    return false;
+  }
+  if (teams[0].trim().toLowerCase() === teams[1].trim().toLowerCase()) {
+    return false;
+  }
+  if (match.dateTimeGMT) {
+    const iso = String(match.dateTimeGMT).includes("Z")
+      ? match.dateTimeGMT
+      : `${match.dateTimeGMT}Z`;
+    const targetMs = Date.parse(iso);
+    if (!Number.isNaN(targetMs) && targetMs <= nowMs) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function upgradeCricapiImageUrl(url, size = 240) {
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return null;
+  if (url.includes("icon512.png")) return null;
+  if (url.includes("g.cricapi.com/iapi/")) {
+    try {
+      const parsed = new URL(url);
+      parsed.searchParams.set("w", String(size));
+      return parsed.toString();
+    } catch {
+      return url;
+    }
+  }
+  return url;
+}
+
 function normalizeTeamInfo(teamInfo) {
   if (!Array.isArray(teamInfo)) return [];
   return teamInfo
@@ -53,7 +188,7 @@ function normalizeTeamInfo(teamInfo) {
     .map((t) => ({
       name: t.name ? String(t.name).trim() : null,
       shortname: t.shortname ? String(t.shortname).trim() : null,
-      img: typeof t.img === "string" && /^https?:\/\//i.test(t.img) ? t.img : null,
+      img: upgradeCricapiImageUrl(t.img, 240),
     }));
 }
 
@@ -92,6 +227,9 @@ export function normalizeCricketMatch(raw, fetchedAt = new Date().toISOString())
     teamInfo: normalizeTeamInfo(raw.teamInfo),
     scores,
     hasScore: scores.length > 0,
+    tossWinner: raw.tossWinner ? String(raw.tossWinner).trim() : null,
+    tossChoice: raw.tossChoice ? String(raw.tossChoice).trim().toLowerCase() : null,
+    matchWinner: raw.matchWinner ? String(raw.matchWinner).trim() : null,
     matchStarted: typeof raw.matchStarted === "boolean" ? raw.matchStarted : null,
     matchEnded: typeof raw.matchEnded === "boolean" ? raw.matchEnded : null,
     seriesId: raw.series_id ? String(raw.series_id) : null,
@@ -135,9 +273,10 @@ export function mergeCricketMatches(currentMatches = [], scheduleMatches = []) {
   return [...byId.values()];
 }
 
-export function groupMatchesByClassification(matches = []) {
+export function groupMatchesByClassification(matches = [], nowMs = Date.now()) {
   const grouped = {
     live: [],
+    delayed: [],
     upcoming: [],
     completed: [],
     unknown: [],
@@ -145,8 +284,14 @@ export function groupMatchesByClassification(matches = []) {
 
   for (const m of matches) {
     if (m.classification === "LIVE") grouped.live.push(m);
-    else if (m.classification === "UPCOMING") grouped.upcoming.push(m);
-    else if (m.classification === "COMPLETED") grouped.completed.push(m);
+    else if (m.classification === "DELAYED") grouped.delayed.push(m);
+    else if (m.classification === "UPCOMING") {
+      if (isConfirmedUpcomingMatch(m, nowMs)) {
+        grouped.upcoming.push(m);
+      } else {
+        grouped.unknown.push(m);
+      }
+    } else if (m.classification === "COMPLETED") grouped.completed.push(m);
     else grouped.unknown.push(m);
   }
 
@@ -163,6 +308,66 @@ export function groupMatchesByClassification(matches = []) {
   );
 
   return grouped;
+}
+
+function oversToTotalBalls(overs) {
+  const num = Number(overs);
+  if (!Number.isFinite(num) || num < 0) return 0;
+  const whole = Math.floor(num);
+  const part = Math.round((num - whole) * 10);
+  return part >= 0 && part <= 5 ? whole * 6 + part : Math.round(num * 6);
+}
+
+/**
+ * Pure monotonic progress tuple for a normalized cricket match:
+ * [isCompleted, inningsCount, totalBalls, totalRuns, totalWickets].
+ */
+export function matchProgressTuple(match) {
+  if (!match || typeof match !== "object") return [0, 0, 0, 0, 0];
+  const scores = Array.isArray(match.scores) ? match.scores : [];
+  const isCompleted = match.classification === "COMPLETED" ? 1 : 0;
+  const inningsCount = scores.length;
+  let totalBalls = 0;
+  let totalRuns = 0;
+  let totalWickets = 0;
+  for (const s of scores) {
+    totalBalls += oversToTotalBalls(s?.overs);
+    totalRuns += Number.isFinite(Number(s?.runs)) ? Number(s.runs) : 0;
+    totalWickets += Number.isFinite(Number(s?.wickets)) ? Number(s.wickets) : 0;
+  }
+  return [isCompleted, inningsCount, totalBalls, totalRuns, totalWickets];
+}
+
+/**
+ * Safely chooses the newer match record for the EXACT same match ID so a
+ * lagging /currentMatches response never overwrites a newer verified
+ * /match_info score. Preserves toss fields when the newer entry omits them.
+ */
+export function pickNewerMatchRecord(candidate, existing) {
+  if (!existing) return candidate;
+  if (!candidate) return existing;
+  if (String(candidate.id) !== String(existing.id)) return existing;
+
+  const a = matchProgressTuple(candidate);
+  const b = matchProgressTuple(existing);
+
+  let cmp = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) {
+      cmp = a[i] > b[i] ? 1 : -1;
+      break;
+    }
+  }
+
+  const winner = cmp >= 0 ? candidate : existing;
+  const other = cmp >= 0 ? existing : candidate;
+
+  return {
+    ...winner,
+    tossWinner: winner.tossWinner || other.tossWinner || null,
+    tossChoice: winner.tossChoice || other.tossChoice || null,
+    matchWinner: winner.matchWinner || other.matchWinner || null,
+  };
 }
 
 /**

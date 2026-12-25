@@ -1,28 +1,21 @@
 import { RefreshCw, Send, Sparkles } from "lucide-react";
 import { useRef, useState } from "react";
+import { useLanguage } from "../../context/LanguageContext.jsx";
 import { askMatchQuestion } from "../../services/api.js";
-
-const SUGGESTIONS = [
-  "Who is the top scorer?",
-  "What is the current score?",
-  "What is the run rate?",
-  "Who is bowling?",
-  "How many runs are required?",
-];
 
 const MAX_QUESTION_LENGTH = 300;
 
-function sourceBadge(source, aiStatus) {
+function sourceBadge(source, aiStatus, t) {
   if (source === "gemini") {
     return {
-      label: "Gemini analysis",
+      label: t("ask.sourceGemini"),
       cls: "bg-lime text-canvas",
       icon: true,
     };
   }
   if (source === "calculated") {
     return {
-      label: "Match facts",
+      label: t("ask.sourceCalculated"),
       cls: "bg-cyan/15 text-cyan border border-cyan/30",
       icon: false,
     };
@@ -31,14 +24,14 @@ function sourceBadge(source, aiStatus) {
     return {
       label:
         aiStatus === "quota_exceeded"
-          ? "Fallback (quota reached)"
-          : "Fallback summary",
+          ? t("ask.sourceFallbackQuota")
+          : t("ask.sourceFallback"),
       cls: "bg-amber/15 text-amber border border-amber/30",
       icon: false,
     };
   }
   return {
-    label: "Data unavailable",
+    label: t("ask.sourceUnavailable"),
     cls: "bg-surface-elevated text-ink-muted border border-line",
     icon: false,
   };
@@ -47,8 +40,9 @@ function sourceBadge(source, aiStatus) {
 export function AskMatchPanel({
   matchId = "demo",
   askFn = askMatchQuestion,
-  suggestions = SUGGESTIONS,
+  suggestions = null,
 }) {
+  const { t, lang } = useLanguage();
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState([]);
   const [error, setError] = useState("");
@@ -56,11 +50,15 @@ export function AskMatchPanel({
   const [loading, setLoading] = useState(false);
   const seqRef = useRef(1);
 
+  const activeSuggestions = Array.isArray(suggestions)
+    ? suggestions
+    : t("ask.demoSuggestions");
+
   async function submitQuestion(rawQuestion) {
     if (loading) return;
     const trimmed = rawQuestion.trim();
     if (!trimmed) {
-      setError("Please enter a question about this match.");
+      setError(t("ask.emptyError"));
       setLastFailedQuestion("");
       return;
     }
@@ -74,11 +72,11 @@ export function AskMatchPanel({
     setQuestion("");
 
     try {
-      const res = await askFn(matchId, trimmed);
+      const res = await askFn(matchId, trimmed, lang);
       const aiMsg = {
         id: `a-${seqRef.current++}`,
         role: "ai",
-        text: res?.answer || "No answer returned.",
+        text: res?.answer || t("ask.noAnswer"),
         source: res?.source || null,
         aiStatus: res?.aiStatus || null,
         model: res?.model || null,
@@ -87,11 +85,11 @@ export function AskMatchPanel({
     } catch (err) {
       setLastFailedQuestion(trimmed);
       if (err.status === 429 || err.code === "RATE_LIMITED") {
-        setError(err.message || "Too many questions. Please wait a minute.");
+        setError(err.message || t("ask.rateLimitError"));
       } else if (err.status === 404) {
-        setError("Match was not found on the server.");
+        setError(t("ask.notFoundError"));
       } else {
-        setError(err.message || "Could not answer question right now.");
+        setError(err.message || t("ask.genericError"));
       }
     } finally {
       setLoading(false);
@@ -104,25 +102,25 @@ export function AskMatchPanel({
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-cyan/30 bg-gradient-to-br from-[#112645] via-[#0e1f38] to-[#0b182c] shadow-[0_12px_32px_rgba(3,9,20,0.45)]">
+    <div className="relative overflow-hidden rounded-3xl border border-indigo-400/35 bg-gradient-to-br from-[#1b1f4b] via-[#121e42] to-[#0b1831] shadow-[0_16px_44px_rgba(3,9,20,0.52)]">
       <div
-        className="h-[3px] w-full bg-gradient-to-r from-cyan via-lime to-cyan/50"
+        className="h-1 w-full bg-gradient-to-r from-[#8b5cf6] via-[#3b82f6] to-cyan"
         aria-hidden="true"
       />
 
-      <div className="p-5 sm:p-6 space-y-4">
+      <div className="p-5 sm:p-7 space-y-5">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-cyan/15 border border-cyan/30 text-cyan">
-              <Sparkles className="h-4 w-4" />
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#8b5cf6]/35 via-[#3b82f6]/30 to-cyan/25 border border-indigo-400/45 text-cyan shadow-[0_0_20px_rgba(139,92,246,0.22)]">
+              <Sparkles className="h-5 w-5" />
             </span>
             <div>
-              <h2 className="text-base font-bold text-white leading-tight">
-                Ask the Match
+              <h2 className="text-lg font-extrabold tracking-tight bg-gradient-to-r from-white via-[#c4b5fd] to-cyan bg-clip-text text-transparent leading-tight">
+                {t("ask.title")}
               </h2>
-              <p className="text-[11px] text-ink-muted">
-                Grounded Q&amp;A powered by verified match facts &amp; Gemini
+              <p className="text-xs text-ink-secondary">
+                {t("ask.subtitle")}
               </p>
             </div>
           </div>
@@ -136,24 +134,25 @@ export function AskMatchPanel({
               }}
               className="rounded-full border border-white/10 bg-canvas/60 px-3 py-1 text-[11px] font-medium text-ink-muted hover:border-white/25 hover:text-white transition-colors"
             >
-              Clear chat
+              {t("ask.clearChat")}
             </button>
           )}
         </div>
 
         {/* Prompt Suggestions */}
         <div className="flex flex-wrap gap-2">
-          {suggestions.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              disabled={loading}
-              onClick={() => submitQuestion(prompt)}
-              className="rounded-full bg-[#091628]/80 border border-white/12 px-3 py-1.5 text-xs text-ink-secondary hover:border-cyan hover:bg-cyan/10 hover:text-white disabled:opacity-50 transition-all"
-            >
-              {prompt}
-            </button>
-          ))}
+          {Array.isArray(activeSuggestions) &&
+            activeSuggestions.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                disabled={loading}
+                onClick={() => submitQuestion(prompt)}
+                className="rounded-full bg-[#091628]/80 border border-white/12 px-3 py-1.5 text-xs text-ink-secondary hover:border-cyan hover:bg-cyan/10 hover:text-white disabled:opacity-50 transition-all"
+              >
+                {prompt}
+              </button>
+            ))}
         </div>
 
         {/* Conversation Thread */}
@@ -173,7 +172,7 @@ export function AskMatchPanel({
                 );
               }
               const badge = msg.source
-                ? sourceBadge(msg.source, msg.aiStatus)
+                ? sourceBadge(msg.source, msg.aiStatus, t)
                 : null;
               return (
                 <div key={msg.id} className="flex justify-start animate-fade-in">
@@ -203,7 +202,7 @@ export function AskMatchPanel({
             {loading && (
               <div className="flex justify-start animate-fade-in">
                 <div className="inline-flex items-center gap-2 rounded-2xl rounded-tl-sm bg-surface border border-cyan/25 px-4 py-3 text-xs text-cyan">
-                  <span>Thinking</span>
+                  <span>{t("ask.thinking")}</span>
                   <span className="inline-flex items-center gap-1" aria-hidden="true">
                     <span className="typing-dot h-1.5 w-1.5 rounded-full bg-lime" />
                     <span
@@ -235,7 +234,7 @@ export function AskMatchPanel({
                 className="inline-flex items-center gap-1 rounded-full bg-surface-elevated border border-white/15 px-3 py-1 font-semibold text-white hover:border-lime transition-colors"
               >
                 <RefreshCw className="h-3 w-3" />
-                Retry
+                {t("home.retry")}
               </button>
             )}
           </div>
@@ -244,7 +243,7 @@ export function AskMatchPanel({
         {/* Composer */}
         <form onSubmit={handleSubmit} className="space-y-1.5">
           <label htmlFor="ask-match-input" className="sr-only">
-            Ask a question about this match
+            {t("ask.inputLabel")}
           </label>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -254,7 +253,7 @@ export function AskMatchPanel({
               value={question}
               disabled={loading}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Ask about score, run rate, wickets, or match factors..."
+              placeholder={t("ask.placeholder")}
               className="flex-1 rounded-xl bg-[#071121] border border-white/15 px-4 py-2.5 text-sm text-white placeholder:text-ink-muted focus:border-lime focus:outline-none transition-colors"
             />
             <button
@@ -263,7 +262,7 @@ export function AskMatchPanel({
               className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-lime px-5 py-2.5 text-xs font-bold text-canvas shadow-[0_4px_14px_rgba(182,240,66,0.25)] hover:bg-lime-dim disabled:opacity-60 transition-all"
             >
               <Send className="h-3.5 w-3.5" />
-              {loading ? "Asking..." : "Ask"}
+              {loading ? t("ask.asking") : t("ask.askBtn")}
             </button>
           </div>
           <div className="flex justify-end font-mono text-[10px] text-ink-muted tabular-nums">

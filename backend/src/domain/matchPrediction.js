@@ -227,6 +227,24 @@ export function computeMatchPrediction(match, now = new Date().toISOString()) {
     };
   }
 
+  // DELAYED matches: pause prediction until play resumes
+  if (match.classification === "DELAYED") {
+    return {
+      stage: "DELAYED",
+      canPredict: false,
+      predictedWinner: null,
+      winProbability: null,
+      projectedTotal: null,
+      confidence: "none",
+      message: "Match is currently delayed — prediction paused until play resumes.",
+      factors: [],
+      metrics: calcs,
+      dataCompleteness,
+      disclaimer: PREDICTION_DISCLAIMER,
+      computedAt: now,
+    };
+  }
+
   // UNKNOWN matches: refuse to guess
   if (match.classification !== "LIVE") {
     return {

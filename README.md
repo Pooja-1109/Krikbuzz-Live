@@ -2,7 +2,7 @@
 
 A full-stack live cricket match centre built with **JavaScript (ES Modules)** as a monorepo (`frontend/` and `backend/`).
 
-> **Current Status:** Production-refined full-stack app verified live against **Supabase PostgreSQL 17.12**, **CricketData / CricAPI**, **Google Gemini (`gemini-3-flash-preview`)**, and **GNews API**. Automated unit/contract/property tests use fast **in-memory repositories**, and demo mode works cleanly whenever `DATABASE_URL` is omitted. Redis horizontal scaling (Task 14), bonus features (Task 15), and cloud deployment (Tasks 16–17) remain unstarted.
+> **Current Status:** Production-ready full-stack competition build verified against **Supabase PostgreSQL 17.12**, **CricketData / CricAPI**, **Google Gemini**, and **GNews API**. Automated backend (`26/26` files, `119/119` tests) and frontend (`4/4` files, `17/17` tests) suites use fast in-memory repositories. Optional **Redis pub/sub (`G1`)** is implemented and unit-tested with a mock broker (*not yet tested against a live Redis server*). **AI Innings Summaries (`G2`)** are implemented, grounded, and exposed at `GET /api/matches/:id/summaries`. External provider feeds (`CricketData`, `Gemini`, `GNews`) are subject to provider rate limits and daily quotas; clean fallbacks and circuit-breaker cooldowns handle outages honestly. Cloud deployment remains unstarted.
 
 ---
 
@@ -131,6 +131,7 @@ krikbuzz-live/
 | `GET` | `/api/matches` | Public | List demo simulator matches with live score summary |
 | `GET` | `/api/matches/:id` | Public | Match details & scoreboard snapshot |
 | `GET` | `/api/matches/:id/balls?since=0` | Public | Ball replay in ascending `seq` order |
+| `GET` | `/api/matches/:id/summaries` | Public | Persisted 3-highlight innings summaries |
 | `POST` | `/api/matches/:id/simulate` | Admin JWT | Simulator controls (`start`, `pause`, `step`, `reset`) |
 | `GET` | `/api/matches/:id/predictions/open` | Public | Current prediction window status |
 | `POST` | `/api/matches/:id/predictions` | Bearer JWT | Submit over prediction |

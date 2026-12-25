@@ -1,8 +1,12 @@
 import {
   computeMatchesDigest,
+  computeMatchFreshness,
   groupMatchesByClassification,
+  isPlaceholderTeamName,
   mergeCricketMatches,
   normalizeCricketMatch,
+  pickNewerMatchRecord,
+  upgradeCricapiImageUrl,
 } from "../../domain/cricketNormalizer.js";
 import { createCricketDataClient } from "./client.js";
 
@@ -12,8 +16,10 @@ export function createCricketDataService({
   provider = "none",
   apiKey = undefined,
   baseUrl = "https://api.cricapi.com/v1",
-  cacheTtlMs = 120_000,
+  cacheTtlMs = 300_000,
+  scheduleCacheTtlMs = null,
   pollIntervalMs = 0,
+  upcomingWindowDays = 0,
   timeoutMs = 8000,
   retries = 1,
   fetchImpl = fetch,
@@ -24,17 +30,142 @@ export function createCricketDataService({
     String(provider || "").trim().toLowerCase() === "cricketdata" &&
     Boolean(apiKey);
 
+  const resolvedScheduleTtlMs =
+    Number.isFinite(Number(scheduleCacheTtlMs)) && Number(scheduleCacheTtlMs) >= cacheTtlMs
+      ? Number(scheduleCacheTtlMs)
+      : cacheTtlMs;
+
   const client = isConfigured
     ? createCricketDataClient({ apiKey, baseUrl, timeoutMs, retries, fetchImpl })
     : null;
 
   let cache = null;
+  let scheduleCache = null;
   let lastDigest = null;
   let inFlight = null;
   let pollTimer = null;
+  let quotaCooldownUntil = 0;
+  let quotaErrorCount = 0;
+  let lastQuotaError = null;
   const squadCache = new Map();
+  const matchInfoCache = new Map();
+  const scoreChangeMap = new Map();
+  const bestMatchMap = new Map();
 
-  function buildPayload({ matches, fetchedAt, quota = null, stale = false, error = null }) {
+  function getCooldownInfo(now = nowFn()) {
+    if (quotaCooldownUntil <= now) return null;
+    const retryAfterSeconds = Math.max(1, Math.ceil((quotaCooldownUntil - now) / 1000));
+    return {
+      nextRetryAt: new Date(quotaCooldownUntil).toISOString(),
+      retryAfterSeconds,
+      error: lastQuotaError,
+    };
+  }
+
+  function recordQuotaCooldown(err, now = nowFn()) {
+    quotaErrorCount += 1;
+    const baseMs = Number.isFinite(err?.retryAfterMs) && err.retryAfterMs > 0
+      ? err.retryAfterMs
+      : Math.min(5 * 60_000 * 2 ** Math.min(quotaErrorCount - 1, 3), 30 * 60_000);
+    quotaCooldownUntil = now + baseMs;
+    lastQuotaError = {
+      code: "CRICKET_API_QUOTA",
+      message:
+        "Live cricket data is temporarily paused due to provider rate limits. Please try again in a few minutes.",
+      nextRetryAt: new Date(quotaCooldownUntil).toISOString(),
+      retryAfterSeconds: Math.max(1, Math.ceil(baseMs / 1000)),
+    };
+    return lastQuotaError;
+  }
+
+  function clearQuotaCooldown() {
+    quotaCooldownUntil = 0;
+    quotaErrorCount = 0;
+    lastQuotaError = null;
+  }
+
+  function saveBestMatch(incoming, fetchedAt) {
+    if (!incoming?.id) return incoming;
+    const prev = bestMatchMap.get(incoming.id) || null;
+    const chosen = pickNewerMatchRecord(incoming, prev);
+    const scoreChangedAt = trackScoreChange(chosen, fetchedAt);
+    const freshness = computeMatchFreshness(chosen, {
+      scoreChangedAt,
+      staleCache: false,
+      nowMs: nowFn(),
+    });
+    const stored = { ...chosen, freshness };
+    bestMatchMap.set(incoming.id, stored);
+    return stored;
+  }
+
+  function trackScoreChange(match, fetchedAt) {
+    if (!match?.id) return null;
+    const digest = JSON.stringify([
+      match.classification,
+      match.status,
+      (match.scores || []).map((s) => [s.inning, s.runs, s.wickets, s.overs]),
+    ]);
+    const prev = scoreChangeMap.get(match.id);
+    if (!prev || prev.digest !== digest) {
+      const entry = { digest, changedAt: fetchedAt };
+      scoreChangeMap.set(match.id, entry);
+      return entry.changedAt;
+    }
+    return prev.changedAt;
+  }
+
+  function buildPayload({ matches, fetchedAt, quota = null, stale = false, error = null, nextRetryAt = null, retryAfterSeconds = null }) {
+    const now = nowFn();
+    const grouped = groupMatchesByClassification(matches, now);
+    if (upcomingWindowDays > 0 && grouped.upcoming.length > 0) {
+      const fmt = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      });
+      const todayKey = fmt.format(new Date(now));
+      const addDays = (key, days) => {
+        const [y, m, d] = key.split("-").map(Number);
+        return fmt.format(new Date(Date.UTC(y, m - 1, d + days, 12, 0, 0)));
+      };
+      const startKey = addDays(todayKey, 1);
+      const endKey = addDays(todayKey, upcomingWindowDays);
+      grouped.upcoming = grouped.upcoming.filter((m) => {
+        if (!m.dateTimeGMT) return false;
+        const iso = String(m.dateTimeGMT).includes("Z") ? m.dateTimeGMT : `${m.dateTimeGMT}Z`;
+        const ms = Date.parse(iso);
+        if (Number.isNaN(ms)) return false;
+        const k = fmt.format(new Date(ms));
+        return k >= startKey && k <= endKey;
+      });
+    }
+    // Stale-data protection: when provider is unreachable/stale, never keep
+    // unverified matches in grouped.live with a fresh LIVE badge.
+    if (stale && grouped.live.length > 0) {
+      grouped.unknown = [
+        ...grouped.live.map((m) => ({
+          ...m,
+          freshness: computeMatchFreshness(m, {
+            scoreChangedAt: scoreChangeMap.get(m.id)?.changedAt || m.fetchedAt,
+            staleCache: true,
+            nowMs: now,
+          }),
+        })),
+        ...grouped.unknown,
+      ];
+      grouped.live = [];
+    }
+    const excludedTbcCount = matches.filter(
+      (m) =>
+        m.classification === "UPCOMING" &&
+        (!Array.isArray(m.teams) ||
+          m.teams.length < 2 ||
+          isPlaceholderTeamName(m.teams[0]) ||
+          isPlaceholderTeamName(m.teams[1]))
+    ).length;
+
     return {
       provider: isConfigured ? "cricketdata" : "none",
       configured: isConfigured,
@@ -42,21 +173,39 @@ export function createCricketDataService({
       stale,
       quota,
       error,
-      grouped: groupMatchesByClassification(matches),
+      nextRetryAt,
+      retryAfterSeconds,
+      upcomingMeta: {
+        eligibleCount: grouped.upcoming.length,
+        excludedTbcCount,
+        windowDays: upcomingWindowDays,
+      },
+      grouped,
       matches,
     };
   }
 
   async function fetchFresh() {
-    const fetchedAt = new Date(nowFn()).toISOString();
+    const now = nowFn();
+    const fetchedAt = new Date(now).toISOString();
+    const reuseSchedule = scheduleCache && now < scheduleCache.expiresAt;
 
     const [currentRes, scheduleRes] = await Promise.allSettled([
       client.getCurrentMatches(0),
-      client.getMatches(0),
+      reuseSchedule
+        ? Promise.resolve({ data: scheduleCache.raw, info: scheduleCache.info })
+        : client.getMatches(0),
     ]);
 
     if (currentRes.status === "rejected" && scheduleRes.status === "rejected") {
       throw currentRes.reason || scheduleRes.reason;
+    }
+
+    if (
+      currentRes.status === "rejected" &&
+      currentRes.reason?.code === "CRICKET_API_QUOTA"
+    ) {
+      throw currentRes.reason;
     }
 
     const currentRaw =
@@ -68,6 +217,16 @@ export function createCricketDataService({
         ? scheduleRes.value.data
         : [];
 
+    if (!reuseSchedule && scheduleRes.status === "fulfilled") {
+      scheduleCache = {
+        expiresAt: now + resolvedScheduleTtlMs,
+        raw: scheduleRaw,
+        info: scheduleRes.value?.info || null,
+      };
+    }
+
+    clearQuotaCooldown();
+
     const currentNorm = currentRaw
       .map((r) => normalizeCricketMatch(r, fetchedAt))
       .filter(Boolean);
@@ -75,7 +234,44 @@ export function createCricketDataService({
       .map((r) => normalizeCricketMatch(r, fetchedAt))
       .filter(Boolean);
 
-    const matches = mergeCricketMatches(currentNorm, scheduleNorm);
+    let matches = mergeCricketMatches(currentNorm, scheduleNorm).map((m) =>
+      saveBestMatch(m, fetchedAt)
+    );
+
+    // Enrich up to 3 genuinely LIVE matches via /match_info so lagging
+    // /currentMatches scores never fall behind Match Centre (respects cache TTL).
+    const liveIds = matches
+      .filter((m) => m.classification === "LIVE")
+      .slice(0, 3)
+      .map((m) => m.id);
+    if (liveIds.length > 0 && typeof client.getMatchInfo === "function") {
+      const enrichedResults = await Promise.allSettled(
+        liveIds.map(async (id) => {
+          const cachedInfo = matchInfoCache.get(id);
+          if (cachedInfo && nowFn() < cachedInfo.expiresAt) {
+            return cachedInfo.match;
+          }
+          const res = await client.getMatchInfo(id);
+          const infoAt = new Date(nowFn()).toISOString();
+          const norm = res?.data ? normalizeCricketMatch(res.data, infoAt) : null;
+          if (!norm) return null;
+          const stored = saveBestMatch(norm, infoAt);
+          matchInfoCache.set(id, {
+            expiresAt: nowFn() + Math.min(60_000, cacheTtlMs),
+            fetchedMs: nowFn(),
+            match: stored,
+          });
+          return stored;
+        })
+      );
+      const byId = new Map(matches.map((m) => [m.id, m]));
+      for (const r of enrichedResults) {
+        if (r.status === "fulfilled" && r.value?.id) {
+          byId.set(r.value.id, saveBestMatch(r.value, fetchedAt));
+        }
+      }
+      matches = [...byId.values()];
+    }
     const info =
       (currentRes.status === "fulfilled" ? currentRes.value?.info : null) ||
       (scheduleRes.status === "fulfilled" ? scheduleRes.value?.info : null);
@@ -141,6 +337,30 @@ export function createCricketDataService({
       return cache.payload;
     }
 
+    // Circuit breaker: do NOT hammer CricketData while inside a provider 429/quota cooldown
+    const cooldown = getCooldownInfo();
+    if (cooldown) {
+      if (cache) {
+        return buildPayload({
+          matches: cache.payload.matches,
+          fetchedAt: cache.payload.lastUpdated,
+          quota: cache.payload.quota,
+          stale: true,
+          error: cooldown.error,
+          nextRetryAt: cooldown.nextRetryAt,
+          retryAfterSeconds: cooldown.retryAfterSeconds,
+        });
+      }
+      return buildPayload({
+        matches: [],
+        fetchedAt: null,
+        stale: false,
+        error: cooldown.error,
+        nextRetryAt: cooldown.nextRetryAt,
+        retryAfterSeconds: cooldown.retryAfterSeconds,
+      });
+    }
+
     // Coalesce concurrent requests from multiple visitors into ONE upstream fetch
     if (inFlight) {
       return inFlight;
@@ -148,17 +368,34 @@ export function createCricketDataService({
 
     inFlight = fetchFresh()
       .catch((err) => {
-        const errorInfo = {
-          code: err?.code || "CRICKET_API_ERROR",
-          message: err?.message || "Failed to fetch live cricket data",
-        };
+        console.error("CricketData fetch error:", err?.code || err?.name, err?.message);
+        let errorInfo;
+        let nextRetryAt = null;
+        let retryAfterSeconds = null;
+
+        if (err?.code === "CRICKET_API_QUOTA") {
+          const cd = recordQuotaCooldown(err);
+          errorInfo = { code: cd.code, message: cd.message };
+          nextRetryAt = cd.nextRetryAt;
+          retryAfterSeconds = cd.retryAfterSeconds;
+        } else {
+          errorInfo = {
+            code: typeof err?.code === "string" ? err.code : "CRICKET_API_ERROR",
+            message:
+              "Unable to load live cricket matches right now. Please try again shortly.",
+          };
+        }
 
         if (cache) {
-          return {
-            ...cache.payload,
+          return buildPayload({
+            matches: cache.payload.matches,
+            fetchedAt: cache.payload.lastUpdated,
+            quota: cache.payload.quota,
             stale: true,
             error: errorInfo,
-          };
+            nextRetryAt,
+            retryAfterSeconds,
+          });
         }
 
         return buildPayload({
@@ -166,6 +403,8 @@ export function createCricketDataService({
           fetchedAt: null,
           stale: false,
           error: errorInfo,
+          nextRetryAt,
+          retryAfterSeconds,
         });
       })
       .finally(() => {
@@ -175,46 +414,114 @@ export function createCricketDataService({
     return inFlight;
   }
 
-  async function getMatchById(matchId) {
+  async function getMatchById(matchId, { forceRefresh = false } = {}) {
     if (!isConfigured) {
       return { match: null, configured: false, error: "CRICKET_API_NOT_CONFIGURED" };
     }
 
-    const listPayload = await getMatches();
-    const cached = listPayload.matches.find((m) => m.id === matchId);
-    if (cached) {
+    const now = nowFn();
+    const minCooldownMs = Math.min(30_000, cacheTtlMs);
+    const cachedInfo = matchInfoCache.get(matchId);
+
+    // Return cached /match_info enrichment if fresh (and respects 30s refresh cooldown)
+    if (
+      cachedInfo &&
+      ((!forceRefresh && now < cachedInfo.expiresAt) ||
+        (forceRefresh && now - cachedInfo.fetchedMs < minCooldownMs))
+    ) {
+      const freshness = computeMatchFreshness(cachedInfo.match, {
+        scoreChangedAt: trackScoreChange(cachedInfo.match, cachedInfo.match.fetchedAt),
+        staleCache: false,
+        nowMs: now,
+      });
       return {
-        match: cached,
+        match: { ...cachedInfo.match, freshness },
+        configured: true,
+        lastUpdated: cachedInfo.match.fetchedAt,
+        stale: freshness.isDataStale,
+        error: null,
+      };
+    }
+
+    // Attempt live /match_info for freshest score + tossWinner/tossChoice (unless in quota cooldown)
+    if (!getCooldownInfo(now)) {
+      try {
+        const res = await client.getMatchInfo(matchId);
+        const fetchedAt = new Date(now).toISOString();
+        const rawMatch = res?.data ? normalizeCricketMatch(res.data, fetchedAt) : null;
+        if (rawMatch) {
+          const enriched = saveBestMatch(rawMatch, fetchedAt);
+          matchInfoCache.set(matchId, {
+            expiresAt: now + Math.min(60_000, cacheTtlMs),
+            fetchedMs: now,
+            match: enriched,
+          });
+          // Keep homepage list cache synchronized whenever /match_info is ahead!
+          if (cache?.payload?.matches) {
+            const updatedList = cache.payload.matches.map((m) =>
+              m.id === matchId ? enriched : m
+            );
+            const nextDigest = computeMatchesDigest(updatedList);
+            cache.payload = buildPayload({
+              matches: updatedList,
+              fetchedAt: cache.payload.lastUpdated || fetchedAt,
+              quota: cache.payload.quota,
+              stale: cache.payload.stale,
+              error: cache.payload.error,
+            });
+            if (lastDigest !== nextDigest) {
+              lastDigest = nextDigest;
+              if (bus && typeof bus.publish === "function") {
+                bus.publish(REAL_FEED_ROOM, {
+                  type: "real_matches_update",
+                  provider: cache.payload.provider,
+                  lastUpdated: fetchedAt,
+                  grouped: cache.payload.grouped,
+                  matches: cache.payload.matches,
+                });
+              }
+            }
+          }
+          return {
+            match: enriched,
+            configured: true,
+            lastUpdated: fetchedAt,
+            stale: enriched.freshness.isDataStale,
+            error: null,
+          };
+        }
+      } catch (err) {
+        if (err?.code === "CRICKET_API_QUOTA") {
+          recordQuotaCooldown(err, now);
+        }
+        // Fall back to list cache below if /match_info fails or hits quota
+      }
+    }
+
+    const listPayload = await getMatches();
+    const listMatch = listPayload.matches.find((m) => m.id === matchId);
+    if (listMatch) {
+      const freshness = computeMatchFreshness(listMatch, {
+        scoreChangedAt: scoreChangeMap.get(matchId)?.changedAt || listPayload.lastUpdated,
+        staleCache: Boolean(listPayload.stale),
+        nowMs: now,
+      });
+      return {
+        match: { ...listMatch, freshness },
         configured: true,
         lastUpdated: listPayload.lastUpdated,
-        stale: listPayload.stale,
+        stale: Boolean(listPayload.stale || freshness.isDataStale),
         error: listPayload.error,
       };
     }
 
-    try {
-      const res = await client.getMatchInfo(matchId);
-      const fetchedAt = new Date(nowFn()).toISOString();
-      const match = res?.data ? normalizeCricketMatch(res.data, fetchedAt) : null;
-      return {
-        match,
-        configured: true,
-        lastUpdated: fetchedAt,
-        stale: false,
-        error: null,
-      };
-    } catch (err) {
-      return {
-        match: null,
-        configured: true,
-        lastUpdated: null,
-        stale: false,
-        error: {
-          code: err?.code || "CRICKET_API_ERROR",
-          message: err?.message || "Could not load match details",
-        },
-      };
-    }
+    return {
+      match: null,
+      configured: true,
+      lastUpdated: listPayload.lastUpdated,
+      stale: Boolean(listPayload.stale),
+      error: listPayload.error,
+    };
   }
 
   function getCachedSnapshot() {
@@ -272,10 +579,7 @@ export function createCricketDataService({
         .map((s) => ({
           teamName: String(s.teamName || "Team").trim(),
           shortname: s.shortname ? String(s.shortname).trim() : null,
-          img:
-            typeof s.img === "string" && /^https?:\/\//i.test(s.img) && !s.img.includes("icon512.png")
-              ? s.img
-              : null,
+          img: upgradeCricapiImageUrl(s.img, 240),
           players: s.players
             .filter((p) => p && p.name)
             .map((p) => ({
@@ -285,12 +589,7 @@ export function createCricketDataService({
               battingStyle: p.battingStyle ? String(p.battingStyle).trim() : null,
               bowlingStyle: p.bowlingStyle ? String(p.bowlingStyle).trim() : null,
               country: p.country ? String(p.country).trim() : null,
-              img:
-                typeof p.playerImg === "string" &&
-                /^https?:\/\//i.test(p.playerImg) &&
-                !p.playerImg.includes("icon512.png")
-                  ? p.playerImg
-                  : null,
+              img: upgradeCricapiImageUrl(p.playerImg, 240),
             })),
         }));
 

@@ -7,6 +7,14 @@ import {
 const DEFAULT_CACHE_TTL_MS = 600_000; // 10 minutes per unchanged match digest
 const DEFAULT_TIMEOUT_MS = 8_000;
 
+export function normalizeLang() {
+  return "en";
+}
+
+function languagePromptInstruction() {
+  return "Respond in simple, clear, understandable English. Keep player names, team names, tournament names, cricket terminology (T20, ODI, CRR, RRR), and numbers accurate and unchanged.";
+}
+
 function matchStateDigest(match) {
   if (!match) return "none";
   return JSON.stringify([
@@ -89,7 +97,7 @@ export function createRealMatchAiService({
 } = {}) {
   const predictionCache = new Map();
   const analysisCache = new Map();
-  let insightsCache = null;
+  const insightsCache = new Map();
 
   function pruneCache(map) {
     if (map.size > 100) {
@@ -120,16 +128,18 @@ export function createRealMatchAiService({
   }
 
   async function getPrediction(match) {
+    const lang = "en";
     const nowIso = new Date(nowFn()).toISOString();
     const prediction = computeMatchPrediction(match, nowIso);
-    const digest = `pred:${matchStateDigest(match)}`;
+    const localizedMessage = prediction.message;
+    const digest = `pred:en:${matchStateDigest(match)}`;
 
     const cached = predictionCache.get(digest);
     if (cached && nowFn() < cached.expiresAt) {
-      return { ...prediction, ...cached.ai };
+      return { ...prediction, message: localizedMessage, ...cached.ai };
     }
 
-    let explanation = prediction.message;
+    let explanation = localizedMessage;
     let aiSource = "fallback";
     let aiStatus = "statistical_only";
     let aiErrorCode = null;
@@ -139,6 +149,7 @@ export function createRealMatchAiService({
       const aiRes = await callGeminiJson(
         [
           "You are a factual cricket analyst explaining a statistical match estimate.",
+          languagePromptInstruction(lang),
           "Use ONLY the provided match facts and pre-calculated statistical prediction.",
           "Do NOT invent probabilities, player names, ball events, or unsupported numbers.",
           "Do NOT contradict the predictedWinner or claim the result is guaranteed.",
@@ -177,13 +188,14 @@ export function createRealMatchAiService({
       }
     }
 
-    const aiMeta = { explanation, aiSource, aiStatus, aiErrorCode, model };
+    const aiMeta = { explanation, aiSource, aiStatus, aiErrorCode, model, lang };
     predictionCache.set(digest, { expiresAt: nowFn() + cacheTtlMs, ai: aiMeta });
     pruneCache(predictionCache);
-    return { ...prediction, ...aiMeta };
+    return { ...prediction, message: localizedMessage, ...aiMeta };
   }
 
   async function getAnalysis(match) {
+    const lang = "en";
     const nowIso = new Date(nowFn()).toISOString();
     const calcs = extractMatchCalculations(match);
     const matchFacts = {
@@ -207,7 +219,7 @@ export function createRealMatchAiService({
       ],
     };
 
-    const digest = `analysis:${matchStateDigest(match)}`;
+    const digest = `analysis:${lang}:${matchStateDigest(match)}`;
     const cached = analysisCache.get(digest);
     if (cached && nowFn() < cached.expiresAt) {
       return {
@@ -224,12 +236,14 @@ export function createRealMatchAiService({
       aiStatus: "fallback_unavailable",
       aiErrorCode: null,
       model: null,
+      lang,
       computedAt: nowIso,
     };
 
     const aiRes = await callGeminiJson(
       [
         "You are Krikbuzz Live's cricket match analyst.",
+        languagePromptInstruction(lang),
         "Use ONLY the verified matchFacts and calculations JSON provided.",
         "Never invent individual player statistics, wickets breakdown, partnerships, or ball-by-ball turning points.",
         "If ball-by-ball data is unavailable, explicitly say so in turningPoints.",
@@ -258,6 +272,7 @@ export function createRealMatchAiService({
         aiStatus: "live_gemini",
         aiErrorCode: null,
         model: aiRes.model,
+        lang,
         computedAt: nowIso,
       };
     } else {
@@ -275,13 +290,14 @@ export function createRealMatchAiService({
   }
 
   async function getInsights(matches = []) {
+    const lang = "en";
     const nowIso = new Date(nowFn()).toISOString();
-    const digest = JSON.stringify(
+    const digest = `${lang}:${JSON.stringify(
       matches.slice(0, 20).map((m) => [m.id, m.classification, m.status])
-    );
+    )}`;
 
-    if (insightsCache && insightsCache.digest === digest && nowFn() < insightsCache.expiresAt) {
-      return insightsCache.payload;
+    if (insightsCache.has(digest) && nowFn() < insightsCache.get(digest).expiresAt) {
+      return insightsCache.get(digest).payload;
     }
 
     const completed = matches.filter((m) => m.classification === "COMPLETED");
@@ -309,6 +325,7 @@ export function createRealMatchAiService({
       const aiRes = await callGeminiJson(
         [
           "You are a cricket editor writing a concise 2-sentence overview of today's verified match slate.",
+          languagePromptInstruction(lang),
           "Use ONLY the provided match counts and recentResults JSON.",
           "Do NOT invent any match, player, or number.",
           'Reply ONLY with JSON: {"summary":"<2 concise sentences>"}.',
@@ -332,10 +349,12 @@ export function createRealMatchAiService({
       aiStatus,
       aiErrorCode,
       model,
+      lang,
       computedAt: nowIso,
     };
 
-    insightsCache = { digest, expiresAt: nowFn() + cacheTtlMs, payload };
+    insightsCache.set(digest, { expiresAt: nowFn() + cacheTtlMs, payload });
+    pruneCache(insightsCache);
     return payload;
   }
 
