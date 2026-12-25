@@ -30,10 +30,10 @@ export function Navbar() {
 
   const navItems = [
     { to: "/", label: t("nav.home"), icon: Home, matchHash: "" },
-    { to: "/#upcoming", label: "Upcoming", icon: CalendarDays, matchHash: "#upcoming" },
     { to: "/#live", label: t("nav.live"), icon: Radio, matchHash: "#live" },
-    { to: "/#results", label: t("nav.results"), icon: Trophy, matchHash: "#results", desktopOnly: true },
+    { to: "/#upcoming", label: "Upcoming", icon: CalendarDays, matchHash: "#upcoming" },
     { to: "/news", label: t("nav.news"), icon: Newspaper, route: "/news" },
+    { to: "/#results", label: t("nav.results"), icon: Trophy, matchHash: "#results", desktopOnly: true },
   ];
 
   useEffect(() => {

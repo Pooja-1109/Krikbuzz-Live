@@ -19,20 +19,20 @@ export function Footer() {
           className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-secondary"
           aria-label="Footer"
         >
+          <Link to="/matches/demo" className="hover:text-lime transition-colors">
+            Demo Live
+          </Link>
           <Link to="/#live" className="hover:text-lime transition-colors">
             {t("nav.live")}
           </Link>
           <Link to="/#upcoming" className="hover:text-lime transition-colors">
-            {t("nav.schedule")}
+            Upcoming
+          </Link>
+          <Link to="/#news" className="hover:text-lime transition-colors">
+            {t("nav.news")}
           </Link>
           <Link to="/#results" className="hover:text-lime transition-colors">
             {t("nav.results")}
-          </Link>
-          <Link to="/#insights" className="hover:text-lime transition-colors">
-            {t("nav.insights")}
-          </Link>
-          <Link to="/news" className="hover:text-lime transition-colors">
-            {t("nav.news")}
           </Link>
           <Link
             to="/credits"
