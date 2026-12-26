@@ -92,9 +92,15 @@ Cricket fans follow matches on their phones and expect instant scores, crisp com
 | --- | --- |
 | ![Live Demo leaderboard](screenshots/live-demo-leaderboard.png) | ![Live Demo fan chat](screenshots/live-demo-chat.png) |
 
-| Live Demo — Ask the Match (AI) | Official Upcoming Matches (IST) |
+| Live Demo — Ask the Match (Voice + Text AI) | Official Upcoming Matches (IST — Previous Capture) |
 | --- | --- |
-| ![Live Demo Ask the Match](screenshots/live-demo-ask-ai.png) | ![Official upcoming matches](screenshots/upcoming-real-matches.png) |
+| ![Live Demo Ask the Match with Voice input](screenshots/live-demo-ask-ai.png) | ![Official upcoming matches — previous capture](screenshots/upcoming-real-matches.png) |
+
+| Mobile Home — Install Icon & 6-Item Nav (`News`) | Mobile Live Demo — Scoreboard & Wicket Alert Pill |
+| --- | --- |
+| ![Mobile Home with install icon and News bottom nav](screenshots/mobile-home.png) | ![Mobile Live Demo scoreboard with compact wicket alert pill](screenshots/mobile-demo-scoreboard.png) |
+
+> **Screenshot notes:** The desktop & mobile Live Demo screenshots show the compact wicket-alert bell pill integrated inside the scoreboard header (it displays `Unavailable` locally when `VAPID_*` keys are unset in `.env`, and switches to `Alert Wicket` / `Alerts On` when configured on the deployment host). *Official Upcoming Matches* is a **previous capture** from when CricketData API quota was available and shows the earlier navbar (`Demo Live` without `Install App`), fixture disclaimer text, and `Credits` footer link prior to the latest UI cleanup; live official feeds pause honestly when provider limits are reached.
 
 ---
 
