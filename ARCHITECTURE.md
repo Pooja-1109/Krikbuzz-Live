@@ -1,84 +1,548 @@
 # Architecture — Krikbuzz Live
 
-This document reflects the **current implemented architecture** of Krikbuzz Live (`main` branch), using **JavaScript ES Modules** (`"type": "module"`) across the `frontend/` and `backend/` npm workspaces.
+**Every Ball. Every Moment.**
+
+Krikbuzz Live is a full-stack, real-time cricket match centre built strictly with **JavaScript ES Modules** (`"type": "module"`) inside an npm workspaces monorepo (`frontend/` and `backend/`).
+
+> **Architecture Summary**
+> - **Two strictly separated match feeds:** Official real-world matches from **CricketData.org / CricAPI** (`/api/cricket/*`) and an always-live **20-over simulated India vs Australia demo match** (`/api/matches/demo`).
+> - **Sub-second live updates:** Native WebSocket hub (`ws`) with monotonic sequence numbers (`seq`), a 1,000-ball ring buffer, and PostgreSQL fallback replay.
+> - **Grounded AI:** Async commentary queue (`concurrency=2`, `4s` timeout), deterministic Fact Sheet verification for Ask the Match, and AI chat moderation with local blocklist fallback.
+> - **Swappable persistence & scaling:** Repository abstraction supports **Supabase PostgreSQL (Prisma 6)** and an **in-memory fallback** for tests; **Redis pub/sub** is optional for multi-instance WebSocket scaling.
 
 ---
 
-## 1. High-Level System Architecture
+## Table of Contents
 
-```text
-Browser (React 19 + Vite 6 + Tailwind CSS 4 + React Router 7)
-  ├── REST API via frontend/src/services/api.js (Bearer JWT, /api/*)
-  └── Native WebSocket via frontend/src/services/liveSocket.js
-        ├── /ws?matchId=demo&since=<seq>   (Demo simulator stream + replay)
-        └── /ws?matchId=live-feed          (Real CricketData updates)
-              │
-              ▼
-Node.js + Express 5 Backend (backend/src/server.js, backend/src/app.js)
-  ├── REST Routes (/api/health, /api/auth, /api/matches, /api/cricket, /api/news)
-  ├── Pure Domain Modules (backend/src/domain/)
-  │     ├── scoring.js, deliveryGenerator.js, replay.js
-  │     ├── buckets.js, predictionWindow.js, rateLimiter.js
-  │     ├── moderation.js, commentary.js, factSheet.js, grounding.js
-  │     ├── inningsSummary.js, cricketNormalizer.js, matchPrediction.js
-  ├── Application Services (backend/src/services/)
-  │     ├── authService.js, simulator.js, predictionService.js
-  │     ├── chatService.js, commentaryService.js, summaryService.js
-  │     ├── askService.js, realMatchAiService.js
-  │     ├── cricketData/ (client.js + service.js with quota circuit breaker)
-  │     ├── news/ (GNews adapter with 30-min cache + relevance filter)
-  │     └── llm/ (none | gemini | groq | openrouter)
-  ├── Event Bus (bus.js in-memory | redisBus.js optional ioredis pub/sub)
-  ├── Native WebSocket Hub (backend/src/socket/hub.js, ws, noServer: true)
-  └── Repository Layer (backend/src/repositories/)
-        ├── prisma/ (Supabase PostgreSQL 17.12 via Prisma 6.19.3)
-        └── memory/ (tests & local no-DATABASE_URL fallback)
+1. [Project Overview](#1-project-overview)
+2. [Technology Stack](#2-technology-stack)
+3. [High-Level Architecture](#3-high-level-architecture)
+4. [Live Match Data Flow](#4-live-match-data-flow)
+5. [AI Architecture](#5-ai-architecture)
+6. [Predictions and Leaderboard](#6-predictions-and-leaderboard)
+7. [Fan Chat and Moderation](#7-fan-chat-and-moderation)
+8. [Real Cricket Data Integration](#8-real-cricket-data-integration)
+9. [Database Architecture](#9-database-architecture)
+10. [WebSocket Replay and Reconnection](#10-websocket-replay-and-reconnection)
+11. [Optional Redis Scaling](#11-optional-redis-scaling)
+12. [Scaling to 100,000 Concurrent Fans](#12-scaling-to-100000-concurrent-fans)
+13. [Project Folder Structure](#13-project-folder-structure)
+
+---
+
+## 1. Project Overview
+
+Cricket fans frequently follow live matches on mobile connections that drop and reconnect. Simple polling struggles with rapid updates, loses deliveries during reconnects, and cannot provide interactive chat or instant over predictions cleanly.
+
+Krikbuzz Live addresses these challenges by combining:
+- **Deterministic scoring** separated from HTTP, database, and UI code (`backend/src/domain/scoring.js`).
+- **Persistence before broadcast** so every live ball receives a unique, contiguous sequence number (`seq`) stored in PostgreSQL before fans see it.
+- **Zero-gap reconnect replay** over native WebSockets (`ws`) using `?since=<seq>`.
+- **Honest AI and external data handling** where LLM outputs are verified against stored match facts and external API limits degrade cleanly without inventing scores.
+
+---
+
+## 2. Technology Stack
+
+| Layer | Technology | Role in Krikbuzz Live |
+| --- | --- | --- |
+| Frontend | React 19, Vite 6 | SPA UI and fast dev/production bundling |
+| Styling & UI | Tailwind CSS 4, Lucide React | Responsive layout and sports-broadcast theme |
+| Routing | React Router 7 | Client routes (`/`, `/live`, `/demo`, `/upcoming`, `/results`, `/news`, auth) |
+| Backend | Node.js, Express 5 | Dependency-injected REST API (`createApp`) |
+| Realtime | Native WebSocket (`ws`, `noServer: true`) | Low-latency fan-out, heartbeat ping, reconnect replay |
+| Validation | Zod | Request body and startup environment validation |
+| Database | Supabase PostgreSQL | Persistent storage for users, matches, balls, predictions, chat, summaries |
+| ORM | Prisma 6.19 (`@prisma/client`) | Schema migrations, atomic transactions, unique constraints |
+| Fallback Storage | In-memory repositories | Automated tests and local runs without `DATABASE_URL` |
+| Auth | JWT (`jsonwebtoken`), `bcrypt` | Stateless authentication and `fan` / `admin` role checks |
+| AI / LLM | Configurable adapter (`gemini`, `groq`, `openrouter`, `none`) | Commentary, Ask the Match, Innings Summaries, Chat Moderation |
+| Official Match Data | CricketData.org / CricAPI | Sole external provider for real live, upcoming, completed, and scorecard data |
+| Cricket News | GNews API | Cached cricket news feed (free tier: 12-hour delay, 100 req/day) |
+| Optional Scaling | Redis pub/sub (`ioredis`) | Cross-instance WebSocket event sharing when `REDIS_URL` is set |
+| Testing | Vitest 5, fast-check, Supertest, Testing Library | Unit, property-based, API, WebSocket load, and UI tests |
+
+---
+
+## 3. High-Level Architecture
+
+The frontend communicates over REST (`/api/*`) and native WebSockets (`/ws`). Inside the backend, Express routes delegate to controllers, which coordinate pure domain logic and application services. All storage access passes through a repository abstraction so Prisma and in-memory implementations share the same contract.
+
+```mermaid
+flowchart TB
+  classDef frontend fill:#1e3a8a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+  classDef backend fill:#1e293b,stroke:#818cf8,stroke-width:2px,color:#f8fafc
+  classDef database fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc
+  classDef external fill:#3b0764,stroke:#c084fc,stroke-width:2px,color:#f8fafc
+  classDef optional fill:#334155,stroke:#94a3b8,stroke-width:2px,stroke-dasharray: 5 5,color:#e2e8f0
+
+  subgraph FE["Frontend — frontend/src"]
+    UI["React 19 + Vite 6 + Tailwind 4<br/>React Router 7"]:::frontend
+    REST_C["services/api.js<br/>(Bearer JWT)"]:::frontend
+    WS_C["services/liveSocket.js<br/>(Auto-reconnect + replay)"]:::frontend
+    UI --> REST_C
+    UI --> WS_C
+  end
+
+  subgraph BE["Backend — Node.js + Express 5"]
+    ROUTES["Routes & Controllers<br/>(/health /auth /matches /cricket /news)"]:::backend
+    SERVICES["Application Services<br/>(simulator, predictions, chat, ask,<br/>commentary, summary, cricketData, news)"]:::backend
+    DOMAIN["Pure Domain Logic<br/>(scoring, replay, factSheet,<br/>grounding, moderation, normalizer)"]:::backend
+    BUS["Event Bus<br/>(events/bus.js)"]:::backend
+    REDIS["Optional Redis Pub/Sub<br/>(events/redisBus.js)"]:::optional
+    HUB["Native WebSocket Hub<br/>(socket/hub.js — ws)"]:::backend
+    REPO["Repository Abstraction<br/>(repositories/index.js)"]:::backend
+
+    ROUTES --> SERVICES
+    SERVICES --> DOMAIN
+    SERVICES --> REPO
+    SERVICES --> BUS
+    BUS <--> REDIS
+    BUS --> HUB
+  end
+
+  subgraph DB["Persistence"]
+    PG[("Supabase PostgreSQL<br/>via Prisma 6.19")]:::database
+    MEM[("In-Memory Fallback<br/>(Tests / No DB)")]:::database
+  end
+
+  subgraph EXT["External Services (Quota-Limited)"]
+    CD["CricketData.org / CricAPI<br/>(Official Matches)"]:::external
+    LLM["AI Provider Adapter<br/>(Gemini / Groq / OpenRouter)"]:::external
+    GN["GNews API<br/>(Cricket News)"]:::external
+  end
+
+  REST_C -->|"REST JSON (/api)"| ROUTES
+  WS_C <-->|"ws://.../ws?matchId=..."| HUB
+  REPO --> PG
+  REPO -.->|"Fallback"| MEM
+  SERVICES --> CD
+  SERVICES --> LLM
+  SERVICES --> GN
 ```
 
 ---
 
-## 2. Core Data Flows
+## 4. Live Match Data Flow
 
-### Live Scoring & Sequence Replay (M2 + M3)
-1. `simulator.js` runs every `SIM_INTERVAL_MS` (default `2500 ms`) when `SIMULATOR_ENABLED=true`.
-2. Pure `applyDelivery()` in `domain/scoring.js` validates cricket rules (legal balls, wides, no-balls, byes, leg-byes, wickets, strike rotation, overs, run rate, innings/match completion).
-3. `prisma/deliveryRepo.js` persists the delivery and updates `Match.lastSeq` atomically inside a transaction (`@@unique([matchId, seq])`).
-4. Only after persistence succeeds does the simulator publish `{ type: "ball", seq, ... }` to the event bus.
-5. `socket/hub.js` stringifies each event **once**, pushes to a per-match 1,000-ball ring buffer, and fans out to connected sockets (25 s heartbeat ping, 1 MB slow-client termination).
-6. Reconnecting clients pass `?since=<lastSeq>`. The hub enters `replaying` mode, merges missed balls from the ring buffer / PostgreSQL with any live balls arriving during replay, deduplicates by `seq`, and sends strictly ordered events before switching back to `live`.
+The simulated **India vs Australia** demo match (`matchId=demo`, 20 overs per innings) runs strictly inside the backend simulator (`backend/src/services/simulator.js`). Every ball is scored deterministically and persisted **before** publishing, guaranteeing that reconnecting fans never see an uncommitted or out-of-order score.
 
-### Predictions & Leaderboard (M4)
-- Allowed buckets: `0-5`, `6-10`, `11+`.
-- One prediction per `(userId, matchId, cycle, innings, over)` enforced by a PostgreSQL unique constraint.
-- Window locks when the first ball of the over is bowled (`409 PREDICTION_LOCKED`).
-- On `over_end`, predictions score transactionally (`10` exact, `3` adjacent, `0` otherwise) and emit `prediction_result` + `leaderboard`.
+```mermaid
+flowchart LR
+  classDef backend fill:#1e293b,stroke:#818cf8,stroke-width:2px,color:#f8fafc
+  classDef database fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc
+  classDef frontend fill:#1e3a8a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
 
-### Fan Chat & AI Moderation (M5)
-- Sliding-window rate limit (`5` messages / `10 s` per user) runs before moderation.
-- LLM moderator classifies untrusted text; on timeout/error/disabled, `localBlocklistCheck()` blocks profanity, slurs, floods, repeated spam, and link spam (`422 MESSAGE_BLOCKED`).
-- Safe messages are saved and broadcast in realtime; React renders all messages as plain text.
+  SIM["Simulator<br/>(SIM_INTERVAL_MS <= 3000ms)"]:::backend
+  SCORE["Pure Scoring Engine<br/>(applyDelivery)"]:::backend
+  DB[("PostgreSQL<br/>Delivery + Match.lastSeq")]:::database
+  BUS["Event Bus<br/>(ball / over_end / innings_end)"]:::backend
+  HUB["WebSocket Hub<br/>(1,000-ball Ring Buffer)"]:::backend
+  FANS["Connected Fans<br/>(liveSocket.js)"]:::frontend
+  REPLAY["REST Replay Fallback<br/>(GET /balls?since=seq)"]:::backend
 
-### Async AI Commentary, Ask the Match & Innings Summaries (M6 + G2)
-- **Commentary (`commentaryService.js`):** Bounded async queue (`concurrency=2`, `4 s` timeout) so scoring/WS broadcasts never wait for the LLM. Stored via `updateCommentary` and labeled `source: "llm"` or `"template"`.
-- **Ask the Match (`askService.js`):** Deterministic `factSheet.js` calculates every number from stored balls (including `previous_over`). `grounding.js` verifies every number in any LLM answer appears in the Fact Sheet; otherwise it refuses or falls back to a deterministic template.
-- **Innings Summary (`summaryService.js`):** Triggers asynchronously on `innings_end` to generate exactly 3 factual highlights (`source: "llm"` or `"template"`), persists in `InningsSummary`, broadcasts `innings_summary`, and serves `GET /api/matches/:id/summaries`.
+  SIM --> SCORE --> DB --> BUS --> HUB --> FANS
+  FANS -.->|"Gap or reconnect (?since=seq)"| HUB
+  HUB -.->|"If older than buffer"| REPLAY
+  REPLAY -.-> DB
+```
 
-### Optional Redis Horizontal Scaling (G1)
-- When `REDIS_URL` is configured, `backend/src/events/redisBus.js` publishes outbound events tagged with `origin: instanceId` to a Redis pub/sub channel.
-- Other instances deliver those events to their local WebSocket rooms while the sender drops its own echo (zero duplicates).
-- Redis disconnects log warnings and fall back gracefully to single-instance delivery.
-- Secondary instances should set `SIMULATOR_ENABLED=false` so only one simulator generates deliveries.
-- *Status note:* Unit-tested with an in-memory pub/sub broker (`backend/tests/redisBus.test.js`); **not yet live-tested against a deployed Redis server**.
-
-### Real Cricket Data & News (Bonus)
-- **CricketData (`services/cricketData/`):** Strictly separated from the `demo` simulator. Enforces `LIVE` / `UPCOMING` / `COMPLETED` / `DELAYED` / `UNKNOWN` classification, TBC/placeholder exclusion, monotonic `/match_info` enrichment, request coalescing, `5 min` live cache / `15 min` schedule cache, and a quota cooldown circuit breaker on `429` / `"Blocked for N minutes"`.
-- **GNews (`services/news/service.js`):** Authenticates via `X-Api-Key`, caches for `30 min`, filters for genuine cricket articles, deduplicates URLs, and discloses the free-plan 12-hour delay.
-- External APIs (`CricketData`, `Gemini`, `GNews`) are subject to free-tier quotas/rate limits and degrade honestly without inventing fake data.
+**Key guarantees:**
+- One delivery receives one strictly increasing `seq` per match (`@@unique([matchId, seq])`).
+- The simulator commits in-memory scoreboard state **only after** `repos.deliveries.create()` succeeds.
+- `socket/hub.js` serializes each outbound event **once** per broadcast and terminates slow clients whose `bufferedAmount` exceeds `1 MB`.
+- If a client disconnects and reconnects, it sends `?since=<lastSeq>` to recover missed balls in ascending `seq` order.
 
 ---
 
-## 3. What Breaks First at 100,000 Concurrent Fans
-1. Single-node RAM/file descriptors and WebSocket fan-out CPU saturate first.
-2. PostgreSQL read/write contention rises during mass reconnect replay storms.
-3. Single-process in-memory rate limiters and caches drift across multiple instances.
-- **Mitigation path:** Multiple WebSocket nodes behind a load balancer with Redis pub/sub, PostgreSQL read replicas + CDN caching for REST endpoints, Redis-backed distributed rate limiting, and jittered reconnect backoff.
+## 5. AI Architecture
+
+AI features use a single provider adapter (`backend/src/services/llm/provider.js`) supporting `gemini`, `groq`, `openrouter`, or `none`. All AI pathways are strictly **non-blocking** or **fact-grounded** so an unavailable or rate-limited LLM never breaks scoring or invents cricket statistics.
+
+### 5A. Async Commentary Queue
+
+Commentary generation runs off the critical path. Even if the LLM is slow, disabled (`SIM_AI_COMMENTARY=false`), or exceeds its `4s` timeout, the live score has already been broadcast and a deterministic template commentary line fills in cleanly.
+
+```mermaid
+flowchart LR
+  classDef backend fill:#1e293b,stroke:#818cf8,stroke-width:2px,color:#f8fafc
+  classDef external fill:#3b0764,stroke:#c084fc,stroke-width:2px,color:#f8fafc
+  classDef database fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc
+  classDef frontend fill:#1e3a8a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+
+  BALL["Ball Event<br/>(from Event Bus)"]:::backend
+  QUEUE["Bounded Async Queue<br/>(max=50, concurrency=2)"]:::backend
+  LLM["LLM Adapter<br/>(4s timeout)"]:::external
+  VALID["Fact Validator<br/>(validateCommentary)"]:::backend
+  TPL["Template Fallback<br/>(templateLine)"]:::backend
+  DB[("Update Delivery<br/>.commentary")]:::database
+  UI["WS Broadcast -><br/>CommentaryPanel"]:::frontend
+
+  BALL -->|"Fire & forget"| QUEUE
+  QUEUE --> LLM
+  LLM --> VALID
+  VALID -->|"Valid"| DB
+  VALID -->|"Invalid / Timeout"| TPL
+  QUEUE -.->|"Overflow / aiEnabled=false"| TPL
+  TPL --> DB
+  DB --> UI
+```
+
+### 5B. Ask the Match (Grounded Q&A)
+
+Every answer is checked against a deterministic Fact Sheet computed directly from stored match deliveries (covering scores, run rates, top scorer, current bowler, and `previous_over`). If an LLM response contains any number missing from the Fact Sheet, it is rejected and replaced with a safe grounded template.
+
+```mermaid
+flowchart LR
+  classDef frontend fill:#1e3a8a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+  classDef backend fill:#1e293b,stroke:#818cf8,stroke-width:2px,color:#f8fafc
+  classDef database fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc
+  classDef external fill:#3b0764,stroke:#c084fc,stroke-width:2px,color:#f8fafc
+
+  Q["Fan Question<br/>(POST /ask, <=300 chars)"]:::frontend
+  FS["Fact Sheet Builder<br/>(domain/factSheet.js)"]:::backend
+  DB[("Stored Match<br/>Deliveries")]:::database
+  LLM["LLM Adapter<br/>(Prompt-guarded)"]:::external
+  GRD["Number Grounding Check<br/>(domain/grounding.js)"]:::backend
+  SAFE["Safe Template<br/>or Honest Refusal"]:::backend
+  ANS["Grounded Answer<br/>(source badge)"]:::frontend
+
+  Q --> FS
+  DB --> FS
+  FS --> LLM
+  LLM --> GRD
+  GRD -->|"Verified"| ANS
+  GRD -->|"Invented # / Error"| SAFE --> ANS
+```
+
+> **Innings Summaries (`summaryService.js`):** On each `innings_end` event, the backend asynchronously generates exactly `3` factual highlights (`source: "llm"` or `"template"`), stores them in `InningsSummary`, broadcasts `innings_summary`, and serves `GET /api/matches/:id/summaries`.
+
+---
+
+## 6. Predictions and Leaderboard
+
+Fans predict the total run bucket (`0-5`, `6-10`, or `11+`) for the upcoming over inside Live Demo. Validation, locking, duplicate prevention, and scoring are enforced entirely on the server and database.
+
+```mermaid
+flowchart LR
+  classDef frontend fill:#1e3a8a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+  classDef backend fill:#1e293b,stroke:#818cf8,stroke-width:2px,color:#f8fafc
+  classDef database fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc
+
+  SUB["Fan Selects Bucket<br/>(0-5 / 6-10 / 11+)"]:::frontend
+  VAL["JWT + Window Check<br/>(predictionWindow.js)"]:::backend
+  LOCK["Locks on Ball 1<br/>(409 PREDICTION_LOCKED)"]:::backend
+  SAVE[("PostgreSQL Unique<br/>(user,match,cycle,inn,over)")]:::database
+  OVER["over_end Event"]:::backend
+  SCORE["Transactional Scoring<br/>(10 exact / 3 adjacent / 0)"]:::backend
+  LB["Leaderboard Broadcast<br/>(points, exact, acc %, streak)"]:::frontend
+
+  SUB --> VAL
+  VAL -->|"OPEN"| SAVE
+  VAL -->|"Started / Past"| LOCK
+  OVER --> SCORE
+  SAVE --> SCORE
+  SCORE --> SAVE
+  SCORE --> LB
+```
+
+- **Duplicate prevention:** Enforced both in application logic and via PostgreSQL `@@unique([userId, matchId, cycle, innings, over])` (returns `409 PREDICTION_DUPLICATE`).
+- **Idempotent scoring:** `scoreOver()` only scores rows where `scoredAt` is `null`.
+- **Leaderboard tie-breaking:** Ordered by `points DESC`, earliest timestamp reaching that total (`reachedAt ASC`), then `userId ASC`.
+- **Demo leaderboard seed:** `backend/scripts/seedDemoFans.js` optionally inserts 12 clearly labeled `(Demo)` fan accounts in historical cycle `0` without blocking live cycle overs.
+
+---
+
+## 7. Fan Chat and Moderation
+
+Fan Chat applies rate limiting **before** moderation or storage, ensuring abusive floods cannot bypass limits or burn LLM quota. React renders all chat text as plain text (no HTML injection).
+
+```mermaid
+flowchart LR
+  classDef frontend fill:#1e3a8a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+  classDef backend fill:#1e293b,stroke:#818cf8,stroke-width:2px,color:#f8fafc
+  classDef external fill:#3b0764,stroke:#c084fc,stroke-width:2px,color:#f8fafc
+  classDef database fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc
+
+  MSG["Authenticated Message<br/>(POST /chat, <=280 chars)"]:::frontend
+  RL["Sliding Rate Limiter<br/>(5 msgs / 10s per user)"]:::backend
+  MOD["AI Moderation<br/>(LLM Adapter)"]:::external
+  LOCAL["Local Blocklist Fallback<br/>(profanity, spam, links)"]:::backend
+  REJ["429 RATE_LIMITED<br/>or 422 MESSAGE_BLOCKED"]:::backend
+  DB[("Save ChatMessage<br/>in PostgreSQL")]:::database
+  WS["WebSocket Broadcast<br/>-> Connected Fans"]:::frontend
+
+  MSG --> RL
+  RL -->|"Exceeded"| REJ
+  RL -->|"Allowed"| MOD
+  MOD -->|"Timeout / Disabled"| LOCAL
+  MOD -->|"Blocked"| REJ
+  LOCAL -->|"Blocked"| REJ
+  MOD -->|"Safe"| DB
+  LOCAL -->|"Safe"| DB
+  DB --> WS
+```
+
+---
+
+## 8. Real Cricket Data Integration
+
+Official real-world matches come exclusively from **CricketData.org / CricAPI** and are **never mixed** with the simulated `demo` match. News comes from **GNews API** via a dedicated cached service (`backend/src/services/news/service.js`, `30 min` cache, cricket relevance filtering, `X-Api-Key` header).
+
+```mermaid
+flowchart LR
+  classDef external fill:#3b0764,stroke:#c084fc,stroke-width:2px,color:#f8fafc
+  classDef backend fill:#1e293b,stroke:#818cf8,stroke-width:2px,color:#f8fafc
+  classDef frontend fill:#1e3a8a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+
+  API["CricketData.org / CricAPI<br/>(/currentMatches /matches<br/>/match_info /match_scorecard)"]:::external
+  CLIENT["Resilient Client<br/>(Timeout, retry, key redaction)"]:::backend
+  NORM["Normalizer & Classifier<br/>(LIVE / UPCOMING / COMPLETED<br/>/ DELAYED / UNKNOWN)"]:::backend
+  CACHE["Cache + Coalescing<br/>(5m live, 15m schedule,<br/>429 circuit breaker)"]:::backend
+  CTRL["Express API<br/>(/api/cricket/*)"]:::backend
+  FE["Official Pages<br/>(/live /upcoming /results)"]:::frontend
+
+  API --> CLIENT --> NORM --> CACHE --> CTRL --> FE
+```
+
+- **Strict upcoming filtering:** Excludes past dates (`dateTimeGMT` and `date`-only) plus placeholder teams (`TBC`, `TBD`, `TBA`, `Winner of ...`).
+- **Stale-live protection:** When upstream calls fail or hit quota limits, cached scores are **never** shown with a fresh `LIVE` badge (moved to `UNKNOWN` on backend and cleared from `live` on frontend).
+- **External API limitation:** CricketData, Gemini, and GNews rely on provider uptime and free-tier daily quotas; when unavailable, the UI shows friendly error/empty states with zero fabricated matches.
+
+---
+
+## 9. Database Architecture
+
+Schema defined in `backend/prisma/schema.prisma` (Supabase PostgreSQL, Prisma `6.19.3`). All relations currently use scalar foreign key IDs with explicit indexes and composite unique constraints for fast replay and safe concurrency.
+
+```mermaid
+erDiagram
+  User {
+    String id PK
+    String email UK
+    String name
+    String passwordHash
+    Role role
+    DateTime createdAt
+  }
+
+  Match {
+    String id PK
+    String teamA
+    String teamB
+    Int oversLimit
+    Int cycle
+    String status
+    Int lastSeq
+  }
+
+  Delivery {
+    BigInt id PK
+    String matchId "unique with seq"
+    Int seq
+    Int cycle
+    Int innings
+    Int over
+    Int ballInOver
+    String batter
+    String nonStriker
+    String bowler
+    Int runsBat
+    String extrasType
+    Int extrasRuns
+    Boolean isWicket
+    String commentary
+  }
+
+  Prediction {
+    String id PK
+    String userId "unique group"
+    String matchId "unique group"
+    Int cycle "unique group"
+    Int innings "unique group"
+    Int over "unique group"
+    String bucket
+    Int points
+    DateTime scoredAt
+  }
+
+  ChatMessage {
+    String id PK
+    String matchId "indexed with createdAt"
+    String userId
+    String text
+    DateTime createdAt
+  }
+
+  InningsSummary {
+    String id PK
+    String matchId "unique with cycle, innings"
+    Int cycle
+    Int innings
+    Json highlights
+    String source
+  }
+
+  PushSubscription {
+    String id PK
+    String matchId
+    String endpoint UK
+    Json keys
+  }
+```
+
+> **Schema note:** `PushSubscription` exists in `schema.prisma` as a forward-looking table for future push notifications; web push delivery is not currently implemented.
+
+<details>
+<summary><strong>Repository Abstraction Details (Prisma vs In-Memory)</strong></summary>
+
+Both `backend/src/repositories/prisma/` and `backend/src/repositories/memory/` implement the exact same 6 repositories (`users`, `matches`, `deliveries`, `predictions`, `chat`, `summaries`) exported from `backend/src/repositories/index.js`:
+
+- `deliveryRepo.js` — atomic creation + `Match.lastSeq` bump, `listByCycle`, `listSince`, `updateCommentary`, `getMaxSeq`.
+- `predictionRepo.js` — unique constraint enforcement, `scoreOver` idempotent update, `listAllScoredByMatch`, `listUnscoredOvers`.
+- `userRepo.js`, `matchRepo.js`, `chatRepo.js`, `summaryRepo.js`.
+
+When `DATABASE_URL` is set, `server.js` selects Prisma repositories; in automated tests (or local dev without `DATABASE_URL`), it cleanly injects in-memory repositories.
+
+</details>
+
+---
+
+## 10. WebSocket Replay and Reconnection
+
+To guarantee a fan who loses mobile signal never misses a ball or receives duplicates, the WebSocket hub (`backend/src/socket/hub.js`) registers reconnecting sockets in **`replaying` mode before reading historical data**. Any live deliveries arriving mid-replay are queued into `client.pending`, merged, deduplicated by `seq`, sorted ascending, and drained before switching back to `live`.
+
+```mermaid
+sequenceDiagram
+  participant C as Client (liveSocket.js)
+  participant H as WebSocket Hub (ws)
+  participant R as Ring Buffer (1,000 balls)
+  participant DB as PostgreSQL (listSince)
+
+  C->>H: Connect /ws?matchId=demo&since=40
+  H->>H: Set client.mode = "replaying"
+  H->>R: getSince("demo", 40)
+  alt Older than ring buffer
+    R-->>H: needsFallback = true
+    H->>DB: listSince("demo", 40)
+    DB-->>H: Stored deliveries (seq > 40)
+  else Covered by buffer
+    R-->>H: Buffered ball events (seq > 40)
+  end
+  Note over H: Live ball #44 arrives -> queued in client.pending
+  H->>H: mergeReplay(replayed, pending, 40) + dedup
+  H-->>C: Send balls 41, 42, 43, 44 (ascending)
+  H->>H: Set client.mode = "live"
+  H-->>C: Resume normal live delivery (#45+)
+```
+
+- **Heartbeat:** Server pings every `25s`; unresponsive sockets are terminated and cleaned up.
+- **Rooms:** `demo` simulator updates and `live-feed` real CricketData updates live in separate rooms.
+- **REST Safety Net:** Frontend `useMatchFeed.js` also triggers `GET /api/matches/:id/balls?since=<gap>` if `feedReducer` detects a sequence gap.
+
+---
+
+## 11. Optional Redis Scaling
+
+When `REDIS_URL` is provided, `backend/src/events/redisBus.js` wraps the local event bus with `ioredis` pub/sub on channel `krikbuzz:match_events`:
+
+- Every outbound event is delivered immediately to local WebSocket clients and published to Redis tagged with `origin: instanceId`.
+- Other backend instances forward inbound events to their local WebSocket rooms.
+- The originating instance drops its own echo (`envelope.origin === instanceId`) to prevent duplicate deliveries.
+- Secondary instances should set `SIMULATOR_ENABLED=false` so only one simulator generates balls.
+- On Redis disconnects or publish errors, the server logs a warning and continues operating in single-instance mode.
+
+> **Honest status / testing limitation:** `redisBus.js` is unit-tested with an in-memory pub/sub broker (`backend/tests/redisBus.test.js`), **but has not yet been live-tested against a deployed Redis server or multi-node production cluster.** Redis is **not** assumed to be running in production.
+
+---
+
+## 12. Scaling to 100,000 Concurrent Fans
+
+At 100,000 concurrent fans, these bottlenecks appear first:
+
+1. **Single-node WebSocket fan-out & memory:** One Node.js process hits file descriptor, RAM, and JSON send-loop CPU limits.
+2. **PostgreSQL reconnect storms:** Thousands of phones reconnecting after a brief network drop can spike `listSince` queries simultaneously.
+3. **Process-local state drift:** In-memory caches (`cricketData`, `news`), rate limiters (`rateLimiter.js`), and the 1,000-ball ring buffer diverge across multiple nodes.
+
+**Recommended scaling path:**
+- Deploy multiple stateless WebSocket/API instances behind a load balancer with **Redis pub/sub** (`REDIS_URL`) and `SIMULATOR_ENABLED=false` on replicas.
+- Cache REST snapshots (`/api/cricket/matches`, `/api/matches/:id/balls?since=...`) behind a **CDN / shared Redis cache** with PostgreSQL read replicas.
+- Move chat and Ask the Match rate limiters to **Redis-backed sliding windows**.
+- Add **jittered exponential backoff** on client WebSocket reconnects to smooth traffic spikes.
+
+---
+
+## 13. Project Folder Structure
+
+```text
+Krikbuzz-Live/
+├── backend/
+│   ├── prisma/
+│   │   ├── migrations/
+│   │   └── schema.prisma
+│   ├── scripts/
+│   │   └── seedDemoFans.js           # Idempotent 12-fan demo leaderboard seed
+│   ├── src/
+│   │   ├── config/env.js             # Zod environment validation
+│   │   ├── controllers/              # Route handlers (auth, match, cricket, news, chat, ask, prediction)
+│   │   ├── db/prisma.js              # Prisma client singleton
+│   │   ├── domain/                   # Pure deterministic logic (13 modules)
+│   │   │   ├── buckets.js
+│   │   │   ├── commentary.js
+│   │   │   ├── cricketNormalizer.js
+│   │   │   ├── deliveryGenerator.js
+│   │   │   ├── factSheet.js
+│   │   │   ├── grounding.js
+│   │   │   ├── inningsSummary.js
+│   │   │   ├── matchPrediction.js
+│   │   │   ├── moderation.js
+│   │   │   ├── predictionWindow.js
+│   │   │   ├── rateLimiter.js
+│   │   │   ├── replay.js
+│   │   │   └── scoring.js
+│   │   ├── events/
+│   │   │   ├── bus.js                # Single-instance event bus
+│   │   │   └── redisBus.js           # Optional ioredis pub/sub wrapper
+│   │   ├── middleware/               # Auth, role checks, validation, error handler, logger
+│   │   ├── repositories/
+│   │   │   ├── index.js
+│   │   │   ├── memory/               # 6 in-memory repositories + index
+│   │   │   └── prisma/               # 6 Prisma repositories + index
+│   │   ├── routes/                   # Express 5 route definitions
+│   │   ├── services/
+│   │   │   ├── cricketData/          # CricAPI client + cached service + circuit breaker
+│   │   │   ├── llm/                  # provider.js (gemini, groq, openrouter, none)
+│   │   │   ├── news/                 # GNews adapter
+│   │   │   ├── askService.js
+│   │   │   ├── authService.js
+│   │   │   ├── chatService.js
+│   │   │   ├── commentaryService.js
+│   │   │   ├── predictionService.js
+│   │   │   ├── realMatchAiService.js
+│   │   │   ├── simulator.js
+│   │   │   └── summaryService.js
+│   │   ├── socket/hub.js             # Native ws hub, heartbeat & ring-buffer replay
+│   │   ├── utils/                    # appError.js, serializeBall.js
+│   │   ├── app.js                    # Dependency-injected createApp() factory
+│   │   └── server.js                 # Server startup, simulator boot & graceful shutdown
+│   └── tests/                        # 26 Vitest test files (unit, property, load)
+├── frontend/
+│   └── src/
+│       ├── assets/images/            # Optimized local stadium .webp photos
+│       ├── components/
+│       │   ├── match/                # ScoreboardHeader, Scorecard, Commentary, Predictions, Leaderboard, Chat, Ask
+│       │   └── ...                   # Navbar, Footer, MobileBottomNav, match cards, SafeImage
+│       ├── context/                  # AuthContext, LanguageContext
+│       ├── domain/                   # feedReducer, matchInsights
+│       ├── hooks/                    # useMatchFeed, useRealCricketData
+│       ├── layouts/MainLayout.jsx
+│       ├── pages/                    # Home, Live, Upcoming, Results, News, Demo, RealMatchCentre, Auth, etc.
+│       ├── services/                 # api.js, liveSocket.js
+│       └── styles/index.css          # Tailwind CSS v4 theme tokens
+├── screenshots/                      # Verified app screenshots
+├── .env.example                      # Blank environment variable template
+├── .gitignore
+├── ARCHITECTURE.md                   # This document
+├── README.md
+└── package.json                      # npm workspaces root
+```
