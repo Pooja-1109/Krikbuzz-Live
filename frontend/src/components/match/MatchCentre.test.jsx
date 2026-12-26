@@ -222,6 +222,8 @@ describe("Task 12.9 — Frontend component tests", () => {
 
     const bucketBtn = await screen.findByRole("button", { name: "6–10 runs" });
     fireEvent.click(bucketBtn);
+    const submitBtn = screen.getByRole("button", { name: "Submit Prediction" });
+    fireEvent.click(submitBtn);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "You already submitted a prediction for this over."

@@ -13,7 +13,7 @@ export const predictionSchema = z.object({
 
 /**
  * Pure leaderboard ranking helper:
- * - Aggregates total points per user from scored predictions
+ * - Aggregates total points, prediction counts, exact hits, accuracy %, and current exact streak
  * - Tracks earliest time the user reached that total (latest scoredAt among point-earning predictions)
  * - Orders by points DESC, reachedAt ASC, userId ASC (deterministic tie-break)
  */
@@ -32,11 +32,26 @@ export function computeLeaderboard(scoredPredictions = [], userNameMap = new Map
 
     let entry = totals.get(p.userId);
     if (!entry) {
-      entry = { userId: p.userId, points: 0, reachedAt: 0 };
+      entry = {
+        userId: p.userId,
+        points: 0,
+        reachedAt: 0,
+        totalPredictions: 0,
+        correctPredictions: 0,
+        history: [],
+      };
       totals.set(p.userId, entry);
     }
 
     entry.points += pts;
+    entry.totalPredictions += 1;
+    if (pts === 10) entry.correctPredictions += 1;
+    entry.history.push({
+      pts,
+      ts: Number.isFinite(scoredTime) ? scoredTime : 0,
+      over: Number.isFinite(p.over) ? p.over : 0,
+      innings: Number.isFinite(p.innings) ? p.innings : 0,
+    });
     if (pts > 0 && Number.isFinite(scoredTime) && scoredTime > entry.reachedAt) {
       entry.reachedAt = scoredTime;
     }
@@ -48,12 +63,33 @@ export function computeLeaderboard(scoredPredictions = [], userNameMap = new Map
     return String(a.userId).localeCompare(String(b.userId));
   });
 
-  return ordered.map((entry, idx) => ({
-    rank: idx + 1,
-    userId: entry.userId,
-    name: userNameMap.get(entry.userId) || "Fan",
-    points: entry.points,
-  }));
+  return ordered.map((entry, idx) => {
+    const recentFirst = [...entry.history].sort((a, b) => {
+      if (b.ts !== a.ts) return b.ts - a.ts;
+      if (b.innings !== a.innings) return b.innings - a.innings;
+      return b.over - a.over;
+    });
+    let currentStreak = 0;
+    for (const item of recentFirst) {
+      if (item.pts === 10) currentStreak += 1;
+      else break;
+    }
+    const accuracy =
+      entry.totalPredictions > 0
+        ? Math.round((entry.correctPredictions / entry.totalPredictions) * 100)
+        : 0;
+
+    return {
+      rank: idx + 1,
+      userId: entry.userId,
+      name: userNameMap.get(entry.userId) || "Fan",
+      points: entry.points,
+      correctPredictions: entry.correctPredictions,
+      totalPredictions: entry.totalPredictions,
+      accuracy,
+      currentStreak,
+    };
+  });
 }
 
 export function createPredictionService({ repos, simulator = null, bus = null }) {

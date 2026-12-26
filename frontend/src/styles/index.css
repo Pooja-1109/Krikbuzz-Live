@@ -1,25 +1,25 @@
 @import "tailwindcss";
 
 @theme {
-  /* Krikbuzz Live — Vibrant Sports Streaming & Broadcast Palette */
-  --color-canvas: #07101f;
-  --color-surface: #0e1c33;
-  --color-surface-elevated: #162847;
-  --color-line: #23385b;
+  /* Krikbuzz Live — Rich Navy, Blue & Purple Broadcast Palette */
+  --color-canvas: #101b35;
+  --color-surface: #172747;
+  --color-surface-elevated: #203b68;
+  --color-line: #2d4675;
 
-  --color-lime: #b6f042;
-  --color-lime-dim: #9ad42a;
-  --color-electric: #3b82f6;
-  --color-purple: #8b5cf6;
-  --color-cyan: #22d3ee;
-  --color-cyan-soft: #0f2c3f;
-  --color-coral: #ff6b35;
-  --color-coral-soft: #2e1817;
+  --color-lime: #b7f34a;
+  --color-lime-dim: #9fe02e;
+  --color-electric: #203b68;
+  --color-purple: #7655d9;
+  --color-cyan: #35d5e8;
+  --color-cyan-soft: #153457;
+  --color-coral: #ff7a45;
+  --color-coral-soft: #312136;
   --color-amber: #fbbf24;
 
-  --color-ink: #f8fafc;
-  --color-ink-secondary: #c2cde0;
-  --color-ink-muted: #8496b2;
+  --color-ink: #ffffff;
+  --color-ink-secondary: #c3cee0;
+  --color-ink-muted: #93a6c5;
 
   /* Typography */
   --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
@@ -40,9 +40,9 @@
     min-height: 100vh;
     background-color: var(--color-canvas);
     background-image:
-      radial-gradient(ellipse 75% 45% at 15% -5%, rgba(139, 92, 246, 0.16), transparent 60%),
-      radial-gradient(ellipse 65% 40% at 85% 0%, rgba(59, 130, 246, 0.14), transparent 58%),
-      radial-gradient(ellipse 50% 35% at 50% 25%, rgba(255, 107, 53, 0.06), transparent 60%);
+      radial-gradient(ellipse 80% 55% at 18% -8%, rgba(118, 85, 217, 0.28), transparent 62%),
+      radial-gradient(ellipse 75% 50% at 85% 4%, rgba(53, 213, 232, 0.20), transparent 60%),
+      radial-gradient(ellipse 65% 50% at 50% 45%, rgba(32, 59, 104, 0.35), transparent 65%);
     background-attachment: fixed;
     color: var(--color-ink);
     overflow-x: clip;

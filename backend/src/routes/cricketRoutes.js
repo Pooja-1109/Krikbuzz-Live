@@ -4,6 +4,7 @@ import {
   getRealCricketInsights,
   getRealCricketMatch,
   getRealCricketPrediction,
+  getRealCricketScorecard,
   getRealCricketSquad,
   listRealCricketMatches,
   postRealCricketAsk,
@@ -14,6 +15,7 @@ const router = Router();
 router.get("/insights", getRealCricketInsights);
 router.get("/matches", listRealCricketMatches);
 router.get("/matches/:id", getRealCricketMatch);
+router.get("/matches/:id/scorecard", getRealCricketScorecard);
 router.get("/matches/:id/squad", getRealCricketSquad);
 router.get("/matches/:id/prediction", getRealCricketPrediction);
 router.get("/matches/:id/analysis", getRealCricketAnalysis);

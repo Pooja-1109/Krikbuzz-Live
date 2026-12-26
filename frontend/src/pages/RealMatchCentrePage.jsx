@@ -38,9 +38,9 @@ import { createLiveSocket } from "../services/liveSocket.js";
 
 function parseGmtDate(dateTimeGMT) {
   if (!dateTimeGMT) return null;
-  const iso = String(dateTimeGMT).includes("Z")
-    ? String(dateTimeGMT)
-    : `${dateTimeGMT}Z`;
+  const rawIso = String(dateTimeGMT).trim();
+  const body = rawIso.includes("T") ? rawIso : rawIso.replace(" ", "T");
+  const iso = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(body) ? body : `${body}Z`;
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? null : d;
 }
@@ -48,24 +48,26 @@ function parseGmtDate(dateTimeGMT) {
 function formatLocalDateTime(dateTimeGMT, date, locale) {
   const parsed = parseGmtDate(dateTimeGMT);
   if (!parsed) return date || "";
-  return parsed.toLocaleString(locale, {
+  return `${parsed.toLocaleString(locale || "en-IN", {
+    timeZone: "Asia/Kolkata",
     weekday: "short",
     day: "numeric",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  });
+  })} IST`;
 }
 
 function formatClockTime(isoString, locale) {
   if (!isoString) return "";
   const parsed = new Date(isoString);
   if (Number.isNaN(parsed.getTime())) return "";
-  return parsed.toLocaleTimeString(locale, {
+  return `${parsed.toLocaleTimeString(locale || "en-IN", {
+    timeZone: "Asia/Kolkata",
     hour: "2-digit",
     minute: "2-digit",
-  });
+  })} IST`;
 }
 
 function statusPillMeta(cls, isStale) {
@@ -239,7 +241,13 @@ export function RealMatchCentrePage() {
         setLastUpdated(res.lastUpdated || null);
       } catch (err) {
         if (err.name === "AbortError") return;
-        setError("Something went wrong. Please try again.");
+        setError(
+          err.code === "CRICKET_API_QUOTA" || err.status === 429
+            ? "Match updates are temporarily paused due to provider limits. Please try again in a few minutes."
+            : err.status === 404
+              ? "This match could not be found."
+              : "Official match data is temporarily unavailable. Please try again shortly."
+        );
       } finally {
         if (!signal?.aborted) {
           setLoading(false);
@@ -1008,6 +1016,97 @@ export function RealMatchCentrePage() {
                 )}
               </dl>
             </section>
+
+            {/* Real Provider Scorecard (rendered only when verified innings data exists) */}
+            {Array.isArray(match.scorecard?.innings) && match.scorecard.innings.length > 0 && (
+              <section
+                id="provider-scorecard"
+                className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                  <h2 className="font-broadcast text-2xl font-extrabold text-white uppercase">
+                    Official Scorecard
+                  </h2>
+                </div>
+
+                {match.scorecard.innings.map((inn) => (
+                  <div key={inn.inning} className="space-y-4">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <span className="font-bold text-white">
+                        Innings {inn.inning}
+                      </span>
+                      <span className="font-mono text-xs text-lime tabular-nums">
+                        {inn.battingRuns !== null ? `${inn.battingRuns} runs` : ""}
+                        {inn.extras !== null ? ` · Extras: ${inn.extras}` : ""}
+                      </span>
+                    </div>
+
+                    {inn.batting?.length > 0 && (
+                      <div className="overflow-x-auto rounded-xl border border-line">
+                        <table className="w-full text-left text-xs tabular-nums">
+                          <thead className="bg-surface-elevated text-ink-muted font-mono uppercase text-[10px]">
+                            <tr>
+                              <th className="px-3 py-2">Batter</th>
+                              <th className="px-2 py-2 text-right">R</th>
+                              <th className="px-2 py-2 text-right">B</th>
+                              <th className="px-2 py-2 text-right">4s</th>
+                              <th className="px-2 py-2 text-right">6s</th>
+                              <th className="px-3 py-2 text-right">SR</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-line">
+                            {inn.batting.map((b, idx) => (
+                              <tr key={`${b.name}-${idx}`} className="bg-canvas/40">
+                                <td className="px-3 py-2">
+                                  <p className="font-semibold text-white">{b.name}</p>
+                                  {b.dismissal && (
+                                    <p className="text-[11px] text-ink-muted">{b.dismissal}</p>
+                                  )}
+                                </td>
+                                <td className="px-2 py-2 text-right font-bold text-lime">{b.runs}</td>
+                                <td className="px-2 py-2 text-right text-ink-secondary">{b.balls}</td>
+                                <td className="px-2 py-2 text-right text-ink-secondary">{b.fours}</td>
+                                <td className="px-2 py-2 text-right text-ink-secondary">{b.sixes}</td>
+                                <td className="px-3 py-2 text-right font-mono text-ink-secondary">{b.sr || "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {inn.bowling?.length > 0 && (
+                      <div className="overflow-x-auto rounded-xl border border-line">
+                        <table className="w-full text-left text-xs tabular-nums">
+                          <thead className="bg-surface-elevated text-ink-muted font-mono uppercase text-[10px]">
+                            <tr>
+                              <th className="px-3 py-2">Bowler</th>
+                              <th className="px-2 py-2 text-right">O</th>
+                              <th className="px-2 py-2 text-right">M</th>
+                              <th className="px-2 py-2 text-right">R</th>
+                              <th className="px-2 py-2 text-right">W</th>
+                              <th className="px-3 py-2 text-right">Econ</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-line">
+                            {inn.bowling.map((w, idx) => (
+                              <tr key={`${w.name}-${idx}`} className="bg-canvas/40">
+                                <td className="px-3 py-2 font-semibold text-white">{w.name}</td>
+                                <td className="px-2 py-2 text-right text-ink-secondary">{w.overs ?? "—"}</td>
+                                <td className="px-2 py-2 text-right text-ink-secondary">{w.maidens}</td>
+                                <td className="px-2 py-2 text-right text-ink-secondary">{w.runs}</td>
+                                <td className="px-2 py-2 text-right font-bold text-coral">{w.wickets}</td>
+                                <td className="px-3 py-2 text-right font-mono text-ink-secondary">{w.econ ?? "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </section>
+            )}
           </>
         ) : null}
       </div>

@@ -162,7 +162,9 @@ export function initialState(matchConfig = {}) {
     bowlers: {},
     extras: { total: 0, wide: 0, noball: 0, bye: 0, legbye: 0 },
     partnership: { runs: 0, balls: 0 },
+    fallOfWickets: [],
     overRuns: {},
+    currentOverBowlerRuns: 0,
     currentOverDeliveries: 0,
     lastSixBalls: [],
     completedInnings: [],
@@ -211,7 +213,9 @@ export function startNextInnings(state) {
     bowlers: {},
     extras: { total: 0, wide: 0, noball: 0, bye: 0, legbye: 0 },
     partnership: { runs: 0, balls: 0 },
+    fallOfWickets: [],
     overRuns: {},
+    currentOverBowlerRuns: 0,
     currentOverDeliveries: 0,
     lastSixBalls: [],
     completedInnings: [...state.completedInnings, summary],
@@ -225,7 +229,15 @@ function createBatterLine(name) {
 }
 
 function createBowlerLine(name) {
-  return { name, legalBalls: 0, overs: "0.0", runsConceded: 0, wickets: 0, economy: "0.00" };
+  return {
+    name,
+    legalBalls: 0,
+    maidens: 0,
+    overs: "0.0",
+    runsConceded: 0,
+    wickets: 0,
+    economy: "0.00",
+  };
 }
 
 function runsCrossedForStrike(delivery) {
@@ -327,7 +339,25 @@ export function applyDelivery(currentState, rawDelivery) {
       };
 
   const completedOver = legal && legalBalls > 0 && legalBalls % 6 === 0;
+  const nextOverBowlerRuns = (base.currentOverBowlerRuns ?? 0) + bowlerRuns;
+  if (completedOver && nextOverBowlerRuns === 0) {
+    bowlerLine.maidens = (bowlerLine.maidens ?? 0) + 1;
+  }
+  const currentOverBowlerRuns = completedOver ? 0 : nextOverBowlerRuns;
   const currentOverDeliveries = completedOver ? 0 : base.currentOverDeliveries + 1;
+
+  const fallOfWickets = countsAsWicket
+    ? [
+        ...(base.fallOfWickets || []),
+        {
+          wicketNumber: wickets,
+          score: runs,
+          overs: oversDisplay(legalBalls),
+          batter: delivery.playerOut || delivery.batter,
+          dismissal: delivery.dismissal,
+        },
+      ]
+    : base.fallOfWickets || [];
 
   // Determine striker/non-striker after strike rotation & over end swap
   let striker = delivery.batter;
@@ -364,7 +394,9 @@ export function applyDelivery(currentState, rawDelivery) {
     bowlers,
     extras,
     partnership,
+    fallOfWickets,
     overRuns,
+    currentOverBowlerRuns,
     currentOverDeliveries,
     lastSixBalls,
     lastSeq: delivery.seq ?? base.lastSeq + 1,
@@ -407,6 +439,7 @@ export function toScoreboardSnapshot(state) {
     teamB: state.teamB,
     cycle: state.cycle,
     innings: state.innings,
+    oversLimit: state.oversLimit,
     battingTeam: state.battingTeam,
     bowlingTeam: state.bowlingTeam,
     runs: state.runs,
@@ -419,6 +452,7 @@ export function toScoreboardSnapshot(state) {
     ballsRemaining: state.ballsRemaining,
     requiredRunRate: state.requiredRunRate,
     partnership: state.partnership,
+    fallOfWickets: state.fallOfWickets || [],
     currentOverDeliveries: state.currentOverDeliveries,
     lastSixBalls: state.lastSixBalls,
     extras: state.extras,

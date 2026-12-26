@@ -96,7 +96,7 @@ const simulator = createSimulator({
   matchId: "demo",
   teamA: "India",
   teamB: "Australia",
-  oversLimit: env.DEMO_OVERS,
+  oversLimit: 20,
   intervalMs: env.SIM_INTERVAL_MS,
   autoRestart: true,
 });

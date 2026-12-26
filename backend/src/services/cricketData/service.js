@@ -5,6 +5,8 @@ import {
   isPlaceholderTeamName,
   mergeCricketMatches,
   normalizeCricketMatch,
+  normalizeCricketScorecard,
+  normalizeGmtIso,
   pickNewerMatchRecord,
   upgradeCricapiImageUrl,
 } from "../../domain/cricketNormalizer.js";
@@ -48,6 +50,7 @@ export function createCricketDataService({
   let quotaErrorCount = 0;
   let lastQuotaError = null;
   const squadCache = new Map();
+  const scorecardCache = new Map();
   const matchInfoCache = new Map();
   const scoreChangeMap = new Map();
   const bestMatchMap = new Map();
@@ -133,9 +136,9 @@ export function createCricketDataService({
       const startKey = addDays(todayKey, 1);
       const endKey = addDays(todayKey, upcomingWindowDays);
       grouped.upcoming = grouped.upcoming.filter((m) => {
-        if (!m.dateTimeGMT) return false;
-        const iso = String(m.dateTimeGMT).includes("Z") ? m.dateTimeGMT : `${m.dateTimeGMT}Z`;
-        const ms = Date.parse(iso);
+        if (!m.dateTimeGMT && !m.date) return false;
+        const iso = normalizeGmtIso(m.dateTimeGMT || m.date);
+        const ms = iso ? Date.parse(iso) : NaN;
         if (Number.isNaN(ms)) return false;
         const k = fmt.format(new Date(ms));
         return k >= startKey && k <= endKey;
@@ -202,10 +205,15 @@ export function createCricketDataService({
     }
 
     if (
-      currentRes.status === "rejected" &&
-      currentRes.reason?.code === "CRICKET_API_QUOTA"
+      (currentRes.status === "rejected" &&
+        currentRes.reason?.code === "CRICKET_API_QUOTA") ||
+      (scheduleRes.status === "rejected" &&
+        scheduleRes.reason?.code === "CRICKET_API_QUOTA")
     ) {
-      throw currentRes.reason;
+      throw currentRes.status === "rejected" &&
+        currentRes.reason?.code === "CRICKET_API_QUOTA"
+        ? currentRes.reason
+        : scheduleRes.reason;
     }
 
     const currentRaw =
@@ -285,9 +293,9 @@ export function createCricketDataService({
 
     const partialWarning =
       currentRes.status === "rejected"
-        ? currentRes.reason?.message || "Partial failure fetching currentMatches"
+        ? "Live match scores are temporarily unavailable."
         : scheduleRes.status === "rejected"
-          ? scheduleRes.reason?.message || "Partial failure fetching matches schedule"
+          ? "Upcoming schedule is temporarily unavailable."
           : null;
 
     const payload = buildPayload({
@@ -328,7 +336,7 @@ export function createCricketDataService({
         error: {
           code: "CRICKET_API_NOT_CONFIGURED",
           message:
-            "Real cricket data provider is not configured. Set CRICKET_DATA_PROVIDER=cricketdata and CRICKET_API_KEY in backend .env.",
+            "Live cricket data is currently unavailable. Please try again shortly.",
         },
       });
     }
@@ -414,6 +422,70 @@ export function createCricketDataService({
     return inFlight;
   }
 
+  async function getMatchScorecard(matchId, { forceRefresh = false } = {}) {
+    if (!isConfigured) {
+      return {
+        configured: false,
+        available: false,
+        scorecard: null,
+        error: "CRICKET_API_NOT_CONFIGURED",
+      };
+    }
+
+    const now = nowFn();
+    const cached = scorecardCache.get(matchId);
+    if (!forceRefresh && cached && now < cached.expiresAt) {
+      return cached.payload;
+    }
+
+    if (getCooldownInfo(now)) {
+      return {
+        configured: true,
+        available: Boolean(cached?.payload?.scorecard),
+        scorecard: cached?.payload?.scorecard || null,
+        message: "Scorecard updates are temporarily paused due to provider rate limits.",
+      };
+    }
+
+    if (typeof client.getMatchScorecard !== "function") {
+      return {
+        configured: true,
+        available: false,
+        scorecard: null,
+        message: "Scorecard is not available for this match yet.",
+      };
+    }
+
+    try {
+      const res = await client.getMatchScorecard(matchId);
+      const scorecard = res?.data ? normalizeCricketScorecard(res.data) : null;
+      const payload = {
+        configured: true,
+        available: Boolean(scorecard),
+        scorecard,
+        message: scorecard ? null : "Detailed scorecard is not available for this match yet.",
+      };
+      scorecardCache.set(matchId, {
+        expiresAt: now + Math.min(120_000, cacheTtlMs),
+        payload,
+      });
+      return payload;
+    } catch (err) {
+      if (err?.code === "CRICKET_API_QUOTA") {
+        recordQuotaCooldown(err, now);
+      }
+      return {
+        configured: true,
+        available: false,
+        scorecard: null,
+        message:
+          err?.code === "CRICKET_API_QUOTA"
+            ? "Scorecard updates are temporarily paused due to provider rate limits."
+            : "Scorecard information is currently unavailable.",
+      };
+    }
+  }
+
   async function getMatchById(matchId, { forceRefresh = false } = {}) {
     if (!isConfigured) {
       return { match: null, configured: false, error: "CRICKET_API_NOT_CONFIGURED" };
@@ -422,6 +494,21 @@ export function createCricketDataService({
     const now = nowFn();
     const minCooldownMs = Math.min(30_000, cacheTtlMs);
     const cachedInfo = matchInfoCache.get(matchId);
+
+    const attachScorecard = async (baseMatch) => {
+      if (!baseMatch) return baseMatch;
+      if (baseMatch.classification === "UPCOMING") return baseMatch;
+      const scRes = await getMatchScorecard(matchId, { forceRefresh });
+      if (!scRes?.scorecard) return baseMatch;
+      return {
+        ...baseMatch,
+        scorecard: scRes.scorecard,
+        capabilities: {
+          ...baseMatch.capabilities,
+          scorecard: true,
+        },
+      };
+    };
 
     // Return cached /match_info enrichment if fresh (and respects 30s refresh cooldown)
     if (
@@ -434,8 +521,9 @@ export function createCricketDataService({
         staleCache: false,
         nowMs: now,
       });
+      const matchWithSc = await attachScorecard({ ...cachedInfo.match, freshness });
       return {
-        match: { ...cachedInfo.match, freshness },
+        match: matchWithSc,
         configured: true,
         lastUpdated: cachedInfo.match.fetchedAt,
         stale: freshness.isDataStale,
@@ -482,8 +570,9 @@ export function createCricketDataService({
               }
             }
           }
+          const matchWithSc = await attachScorecard(enriched);
           return {
-            match: enriched,
+            match: matchWithSc,
             configured: true,
             lastUpdated: fetchedAt,
             stale: enriched.freshness.isDataStale,
@@ -615,6 +704,7 @@ export function createCricketDataService({
     isConfigured,
     getMatches,
     getMatchById,
+    getMatchScorecard,
     getMatchSquad,
     getCachedSnapshot,
     startPolling,

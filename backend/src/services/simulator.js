@@ -43,6 +43,11 @@ export function createSimulator({
       lastSeq: 0,
     });
 
+    const effectiveOversLimit = oversLimit ?? match.oversLimit;
+    if (match.oversLimit !== effectiveOversLimit) {
+      await repos.matches.update(matchId, { oversLimit: effectiveOversLimit });
+    }
+
     const maxSeq = await repos.deliveries.getMaxSeq(matchId);
     const cycleDeliveries = await repos.deliveries.listByCycle(matchId, match.cycle);
 
@@ -50,7 +55,7 @@ export function createSimulator({
       id: match.id,
       teamA: match.teamA,
       teamB: match.teamB,
-      oversLimit: match.oversLimit,
+      oversLimit: effectiveOversLimit,
       cycle: match.cycle,
     };
 

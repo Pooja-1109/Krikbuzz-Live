@@ -63,6 +63,20 @@ const EXPECTED_MAX_DURATION_MIN = {
   list_a: 540,
 };
 
+export function normalizeGmtIso(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+  const isoBody = raw.includes("T") ? raw : raw.replace(" ", "T");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoBody)) return `${isoBody}T23:59:59Z`;
+  return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoBody) ? isoBody : `${isoBody}Z`;
+}
+
+function parseMatchTimestampMs(match) {
+  const iso = normalizeGmtIso(match?.dateTimeGMT || match?.date);
+  if (!iso) return NaN;
+  return Date.parse(iso);
+}
+
 /**
  * Computes honest freshness/staleness metadata for a live/delayed match without
  * altering the provider's official status or inventing scores.
@@ -71,11 +85,7 @@ export function computeMatchFreshness(
   match,
   { scoreChangedAt = null, staleCache = false, nowMs = Date.now() } = {}
 ) {
-  const startIso = match?.dateTimeGMT
-    ? String(match.dateTimeGMT).includes("Z")
-      ? match.dateTimeGMT
-      : `${match.dateTimeGMT}Z`
-    : null;
+  const startIso = match?.dateTimeGMT ? normalizeGmtIso(match.dateTimeGMT) : null;
   const startMs = startIso ? Date.parse(startIso) : NaN;
   const elapsedMinutesSinceStart =
     !Number.isNaN(startMs) && startMs <= nowMs
@@ -130,7 +140,7 @@ export function computeMatchFreshness(
 }
 
 const PLACEHOLDER_TEAM_RE =
-  /^(tbc|tbd|tba|unknown|n\/a|none|null|to be (?:decided|confirmed|announced)|winner\b.*|loser\b.*|qualifier\b.*|\?+|-+)$/i;
+  /^(tbc|tbd|tba|tb[cda]\b.*|team\s+[ab12]|unknown|n\/a|none|null|to be (?:decided|confirmed|announced)|winner\b.*|loser\b.*|qualifier\b.*|\?+|-+)$/i;
 
 export function isPlaceholderTeamName(name) {
   const clean = String(name || "").trim();
@@ -154,14 +164,9 @@ export function isConfirmedUpcomingMatch(match, nowMs = Date.now()) {
   if (teams[0].trim().toLowerCase() === teams[1].trim().toLowerCase()) {
     return false;
   }
-  if (match.dateTimeGMT) {
-    const iso = String(match.dateTimeGMT).includes("Z")
-      ? match.dateTimeGMT
-      : `${match.dateTimeGMT}Z`;
-    const targetMs = Date.parse(iso);
-    if (!Number.isNaN(targetMs) && targetMs <= nowMs) {
-      return false;
-    }
+  const targetMs = parseMatchTimestampMs(match);
+  if (!Number.isNaN(targetMs) && targetMs <= nowMs) {
+    return false;
   }
   return true;
 }
@@ -202,6 +207,73 @@ function normalizeScores(score) {
       overs: Number.isFinite(Number(s.o)) ? Number(s.o) : null,
       inning: s.inning ? String(s.inning).trim() : null,
     }));
+}
+
+function toFiniteOrNull(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+/**
+ * Normalizes CricAPI /match_scorecard payload into the UI-ready scorecard shape
+ * without inventing missing player stats or totals.
+ */
+export function normalizeCricketScorecard(raw) {
+  const list = Array.isArray(raw?.scorecard) ? raw.scorecard : [];
+  if (list.length === 0) return null;
+
+  const innings = list
+    .filter((inn) => inn && typeof inn === "object")
+    .map((inn, idx) => {
+      const batting = Array.isArray(inn.batting)
+        ? inn.batting
+            .filter((b) => b && (b.batsman?.name || b.name))
+            .map((b) => ({
+              name: String(b.batsman?.name || b.name).trim(),
+              dismissal:
+                b["dismissal-text"] || b.dismissalText || b.dismissal || null,
+              runs: toFiniteOrNull(b.r) ?? 0,
+              balls: toFiniteOrNull(b.b) ?? 0,
+              fours: toFiniteOrNull(b["4s"]) ?? 0,
+              sixes: toFiniteOrNull(b["6s"]) ?? 0,
+              sr: toFiniteOrNull(b.sr),
+            }))
+        : [];
+
+      const bowling = Array.isArray(inn.bowling)
+        ? inn.bowling
+            .filter((w) => w && (w.bowler?.name || w.name))
+            .map((w) => ({
+              name: String(w.bowler?.name || w.name).trim(),
+              overs: toFiniteOrNull(w.o),
+              maidens: toFiniteOrNull(w.m) ?? 0,
+              runs: toFiniteOrNull(w.r) ?? 0,
+              wickets: toFiniteOrNull(w.w) ?? 0,
+              econ: toFiniteOrNull(w.eco ?? w.econ),
+            }))
+        : [];
+
+      const extrasObj = inn.extras && typeof inn.extras === "object" ? inn.extras : null;
+      const extrasTotal = extrasObj
+        ? toFiniteOrNull(extrasObj.t ?? extrasObj.total)
+        : toFiniteOrNull(inn.extras);
+      const totalsObj = inn.totals && typeof inn.totals === "object" ? inn.totals : null;
+      const battingRuns = totalsObj
+        ? toFiniteOrNull(totalsObj.R ?? totalsObj.r)
+        : null;
+
+      return {
+        inning: inn.inning ? String(inn.inning).trim() : String(idx + 1),
+        battingRuns,
+        extras: extrasTotal,
+        batting,
+        bowling,
+      };
+    })
+    .filter((inn) => inn.batting.length > 0 || inn.bowling.length > 0);
+
+  return innings.length > 0 ? { innings } : null;
 }
 
 export function normalizeCricketMatch(raw, fetchedAt = new Date().toISOString()) {
@@ -295,17 +367,23 @@ export function groupMatchesByClassification(matches = [], nowMs = Date.now()) {
     else grouped.unknown.push(m);
   }
 
-  // Sort upcoming earliest first, completed most recent first
-  grouped.upcoming.sort((a, b) =>
-    String(a.dateTimeGMT || a.date || "").localeCompare(
-      String(b.dateTimeGMT || b.date || "")
-    )
-  );
-  grouped.completed.sort((a, b) =>
-    String(b.dateTimeGMT || b.date || "").localeCompare(
-      String(a.dateTimeGMT || a.date || "")
-    )
-  );
+  // Sort upcoming earliest first, completed most recent first (using parsed epoch ms)
+  grouped.upcoming.sort((a, b) => {
+    const am = parseMatchTimestampMs(a);
+    const bm = parseMatchTimestampMs(b);
+    if (Number.isNaN(am) && Number.isNaN(bm)) return 0;
+    if (Number.isNaN(am)) return 1;
+    if (Number.isNaN(bm)) return -1;
+    return am - bm;
+  });
+  grouped.completed.sort((a, b) => {
+    const am = parseMatchTimestampMs(a);
+    const bm = parseMatchTimestampMs(b);
+    if (Number.isNaN(am) && Number.isNaN(bm)) return 0;
+    if (Number.isNaN(am)) return 1;
+    if (Number.isNaN(bm)) return -1;
+    return bm - am;
+  });
 
   return grouped;
 }

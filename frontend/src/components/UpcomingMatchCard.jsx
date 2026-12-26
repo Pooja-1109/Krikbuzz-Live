@@ -65,13 +65,19 @@ export function findVerifiedTeamLogo(teamName, teamInfo = []) {
   return info.img;
 }
 
+function normalizeIsoTimestamp(value) {
+  const s = String(value || "").trim();
+  if (!s) return null;
+  const isoBody = s.includes("T") ? s : s.replace(" ", "T");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoBody)) return `${isoBody}T00:00:00Z`;
+  return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoBody) ? isoBody : `${isoBody}Z`;
+}
+
 export function formatLocalStart(dateTimeGMT, fallbackDate, locale = undefined, tbcLabel = "Schedule TBC") {
   if (dateTimeGMT) {
-    const iso = String(dateTimeGMT).includes("Z")
-      ? dateTimeGMT
-      : `${dateTimeGMT}Z`;
-    const parsed = new Date(iso);
-    if (!Number.isNaN(parsed.getTime())) {
+    const iso = normalizeIsoTimestamp(dateTimeGMT);
+    const parsed = iso ? new Date(iso) : null;
+    if (parsed && !Number.isNaN(parsed.getTime())) {
       const formatted = parsed.toLocaleString(locale || "en-IN", {
         timeZone: "Asia/Kolkata",
         weekday: "short",
@@ -88,10 +94,8 @@ export function formatLocalStart(dateTimeGMT, fallbackDate, locale = undefined, 
 
 export function computeCountdown(dateTimeGMT, nowMs = Date.now(), t = null) {
   if (!dateTimeGMT) return null;
-  const iso = String(dateTimeGMT).includes("Z")
-    ? dateTimeGMT
-    : `${dateTimeGMT}Z`;
-  const targetMs = Date.parse(iso);
+  const iso = normalizeIsoTimestamp(dateTimeGMT);
+  const targetMs = iso ? Date.parse(iso) : NaN;
   if (Number.isNaN(targetMs)) return null;
   const diffMs = targetMs - nowMs;
   if (diffMs <= 0) return null;

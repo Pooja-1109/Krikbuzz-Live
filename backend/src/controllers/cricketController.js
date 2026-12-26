@@ -1,3 +1,4 @@
+import { env } from "../config/env.js";
 import { AppError } from "../utils/appError.js";
 
 function getService(req) {
@@ -22,7 +23,18 @@ export async function listRealCricketMatches(req, res, next) {
           ? 429
           : 503
         : 200;
-    res.status(statusCode).json(payload);
+    const responseBody =
+      env.NODE_ENV === "development"
+        ? {
+            ...payload,
+            diagnostics: {
+              activeProvider: env.CRICKET_DATA_PROVIDER,
+              source: payload.provider,
+              lastSuccessfulFetch: payload.lastUpdated,
+            },
+          }
+        : payload;
+    res.status(statusCode).json(responseBody);
   } catch (err) {
     next(err);
   }
@@ -36,7 +48,7 @@ export async function getRealCricketMatch(req, res, next) {
       throw new AppError(
         503,
         "CRICKET_API_NOT_CONFIGURED",
-        "Real cricket data provider is not configured"
+        "Live cricket data is currently unavailable. Please try again shortly."
       );
     }
     if (!result.match) {
@@ -69,7 +81,7 @@ export async function getRealCricketPrediction(req, res, next) {
     }
     const result = await getService(req).getMatchById(req.params.id);
     if (!result.configured) {
-      throw new AppError(503, "CRICKET_API_NOT_CONFIGURED", "Real cricket data provider is not configured");
+      throw new AppError(503, "CRICKET_API_NOT_CONFIGURED", "Live cricket data is currently unavailable. Please try again shortly.");
     }
     if (!result.match) {
       throw new AppError(404, "MATCH_NOT_FOUND", `Real cricket match '${req.params.id}' was not found`);
@@ -89,7 +101,7 @@ export async function getRealCricketAnalysis(req, res, next) {
     }
     const result = await getService(req).getMatchById(req.params.id);
     if (!result.configured) {
-      throw new AppError(503, "CRICKET_API_NOT_CONFIGURED", "Real cricket data provider is not configured");
+      throw new AppError(503, "CRICKET_API_NOT_CONFIGURED", "Live cricket data is currently unavailable. Please try again shortly.");
     }
     if (!result.match) {
       throw new AppError(404, "MATCH_NOT_FOUND", `Real cricket match '${req.params.id}' was not found`);
@@ -122,6 +134,25 @@ export async function getRealCricketInsights(req, res, next) {
   }
 }
 
+export async function getRealCricketScorecard(req, res, next) {
+  try {
+    const forceRefresh = req.query.refresh === "1";
+    const scorecard = await getService(req).getMatchScorecard(req.params.id, {
+      forceRefresh,
+    });
+    if (!scorecard.configured) {
+      throw new AppError(
+        503,
+        "CRICKET_API_NOT_CONFIGURED",
+        "Live cricket data is currently unavailable. Please try again shortly."
+      );
+    }
+    res.status(200).json(scorecard);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function getRealCricketSquad(req, res, next) {
   try {
     const squad = await getService(req).getMatchSquad(req.params.id);
@@ -129,7 +160,7 @@ export async function getRealCricketSquad(req, res, next) {
       throw new AppError(
         503,
         "CRICKET_API_NOT_CONFIGURED",
-        "Real cricket data provider is not configured"
+        "Live cricket data is currently unavailable. Please try again shortly."
       );
     }
     res.status(200).json(squad);

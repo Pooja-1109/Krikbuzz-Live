@@ -57,7 +57,7 @@ export const envSchema = z.object({
 
   CRICKET_DATA_PROVIDER: z
     .enum(["cricketdata", "none"])
-    .default("none"),
+    .default("cricketdata"),
   CRICKET_API_KEY: optionalNonEmpty,
   CRICKET_API_BASE_URL: z
     .string()

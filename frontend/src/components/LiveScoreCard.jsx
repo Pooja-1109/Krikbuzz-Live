@@ -64,10 +64,11 @@ export function LiveScoreCard({ match, lastUpdated = null }) {
   const currentInningIdx = match.scores?.length || 0;
   const updatedTime = match.fetchedAt || lastUpdated;
   const updatedLabel = updatedTime
-    ? new Date(updatedTime).toLocaleTimeString(locale || "en-IN", {
+    ? `${new Date(updatedTime).toLocaleTimeString(locale || "en-IN", {
+        timeZone: "Asia/Kolkata",
         hour: "2-digit",
         minute: "2-digit",
-      })
+      })} IST`
     : null;
 
   return (

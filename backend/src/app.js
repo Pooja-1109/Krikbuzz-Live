@@ -72,7 +72,9 @@ export function createApp({
       apiKey: env.CRICKET_API_KEY,
       baseUrl: env.CRICKET_API_BASE_URL,
       cacheTtlMs: env.CRICKET_CACHE_TTL_MS,
+      scheduleCacheTtlMs: Math.max(env.CRICKET_CACHE_TTL_MS * 3, 900_000),
       pollIntervalMs: env.CRICKET_POLL_INTERVAL_MS,
+      upcomingWindowDays: env.CRICKET_UPCOMING_WINDOW_DAYS,
       bus,
     });
   app.locals.newsService =

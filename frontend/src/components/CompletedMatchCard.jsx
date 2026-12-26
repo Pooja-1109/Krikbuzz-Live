@@ -31,14 +31,17 @@ function formatScoreValue(score) {
 
 function formatResultDate(match, locale) {
   const raw = match.dateTimeGMT
-    ? String(match.dateTimeGMT).includes("Z")
-      ? match.dateTimeGMT
-      : `${match.dateTimeGMT}Z`
+    ? (() => {
+        const s = String(match.dateTimeGMT).trim();
+        const body = s.includes("T") ? s : s.replace(" ", "T");
+        return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(body) ? body : `${body}Z`;
+      })()
     : match.date;
   if (!raw) return "";
   const parsed = new Date(raw);
   if (Number.isNaN(parsed.getTime())) return match.date || "";
   return parsed.toLocaleDateString(locale || "en-IN", {
+    timeZone: "Asia/Kolkata",
     day: "numeric",
     month: "short",
     year: "numeric",

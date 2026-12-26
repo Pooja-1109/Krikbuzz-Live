@@ -1,10 +1,7 @@
 import { Link } from "react-router-dom";
-import { useLanguage } from "../context/LanguageContext.jsx";
 import { BrandMark } from "./BrandMark.jsx";
 
 export function Footer() {
-  const { t } = useLanguage();
-
   return (
     <footer className="border-t border-cyan/15 bg-gradient-to-r from-[#0b182c] via-[#0f213b] to-[#0b182c] text-white pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -19,26 +16,23 @@ export function Footer() {
           className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-secondary"
           aria-label="Footer"
         >
-          <Link to="/matches/demo" className="hover:text-lime transition-colors">
-            Demo Live
+          <Link to="/" className="hover:text-lime transition-colors">
+            Home
           </Link>
-          <Link to="/#live" className="hover:text-lime transition-colors">
-            {t("nav.live")}
+          <Link to="/live" className="hover:text-lime transition-colors">
+            Live
           </Link>
-          <Link to="/#upcoming" className="hover:text-lime transition-colors">
+          <Link to="/demo" className="hover:text-lime transition-colors">
+            Live Demo
+          </Link>
+          <Link to="/upcoming" className="hover:text-lime transition-colors">
             Upcoming
           </Link>
-          <Link to="/#news" className="hover:text-lime transition-colors">
-            {t("nav.news")}
+          <Link to="/results" className="hover:text-lime transition-colors">
+            Results
           </Link>
-          <Link to="/#results" className="hover:text-lime transition-colors">
-            {t("nav.results")}
-          </Link>
-          <Link
-            to="/credits"
-            className="text-cyan hover:text-lime transition-colors"
-          >
-            {t("nav.credits")}
+          <Link to="/news" className="hover:text-lime transition-colors">
+            News
           </Link>
         </nav>
       </div>

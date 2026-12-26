@@ -1,220 +1,376 @@
-# Krikbuzz Live
+# 🏏 Krikbuzz Live
 
-A full-stack live cricket match centre built with **JavaScript (ES Modules)** as a monorepo (`frontend/` and `backend/`).
+**Every Ball. Every Moment.**
 
-> **Current Status:** Production-ready full-stack competition build verified against **Supabase PostgreSQL 17.12**, **CricketData / CricAPI**, **Google Gemini**, and **GNews API**. Automated backend (`26/26` files, `119/119` tests) and frontend (`4/4` files, `17/17` tests) suites use fast in-memory repositories. Optional **Redis pub/sub (`G1`)** is implemented and unit-tested with a mock broker (*not yet tested against a live Redis server*). **AI Innings Summaries (`G2`)** are implemented, grounded, and exposed at `GET /api/matches/:id/summaries`. External provider feeds (`CricketData`, `Gemini`, `GNews`) are subject to provider rate limits and daily quotas; clean fallbacks and circuit-breaker cooldowns handle outages honestly. Cloud deployment remains unstarted.
+A real-time cricket match centre built to bring live scores, ball-by-ball commentary, AI-powered cricket insights, over predictions, and fan interaction into one fast, responsive platform.
+
+![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-F7DF1E?logo=javascript&logoColor=black)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?logo=tailwindcss&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-Express%205-339933?logo=node.js&logoColor=white)
+![WebSocket](https://img.shields.io/badge/WebSocket-Native%20ws-B7F34A?logoColor=black)
+![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL%20%2B%20Prisma-3ECF8E?logo=supabase&logoColor=white)
+![Gemini AI](https://img.shields.io/badge/Gemini%20AI-Grounded%20Q%26A-8E75B2?logo=googlegemini&logoColor=white)
 
 ---
 
-## 1. Project Overview
+## Table of Contents
 
-Krikbuzz Live pairs a clean, responsive React + Vite + Tailwind CSS interface with an Express 5 + native WebSocket (`ws`) backend. It delivers real-time simulated ball-by-ball updates, reconnect replay without gaps or duplicates, over predictions with leaderboard rankings, moderated fan chat, AI commentary (with template fallback), and a grounded **Ask the Match** assistant.
+- [Project Overview](#project-overview)
+- [Key Features](#key-features)
+- [Screenshots](#screenshots)
+- [Technology Stack](#technology-stack)
+- [Architecture](#architecture)
+- [How Real-Time Updates Work](#how-real-time-updates-work)
+- [Demo vs Official Match Data](#demo-vs-official-match-data)
+- [Installation and Setup](#installation-and-setup)
+- [Environment Variables](#environment-variables)
+- [API Documentation](#api-documentation)
+- [Testing & Verification](#testing--verification)
+- [Project Structure](#project-structure)
+- [Future Improvements](#future-improvements)
+- [Author](#author)
 
-## 2. Implemented Features
+---
 
-- **Authentication & Roles:** Signup (`201`), login (`200`), current user (`GET /api/auth/me`), `bcrypt` password hashing, HS256 JWT tokens, `requireAuth` / `requireRole` middleware, and admin role assignment via `ADMIN_EMAILS`.
-- **Pure Cricket Scoring Engine:** Deterministic delivery engine (`backend/src/domain/scoring.js`) supporting runs (`0–6`), wides, no-balls, byes, leg-byes, wickets, strike rotation, overs, run rate, required run rate, target, partnerships, last six balls, and innings/match completion.
-- **Real Cricket Data, Squads & Statistical Predictions (CricketData / CricAPI):** Backend-only adapter (`backend/src/services/cricketData/` + `backend/src/domain/cricketNormalizer.js` + `backend/src/domain/matchPrediction.js`) serving live/upcoming/completed real fixtures with strict `LIVE` / `UPCOMING` / `COMPLETED` / `UNKNOWN` classification (excluding tossed/ambiguous fixtures from `UPCOMING`), 120 s caching, request coalescing, `/squad` lookup (honestly reporting unannounced squads), and transparent statistical win-probability calculations (`[5%, 95%]` clamped logistic model for live 2nd-innings chases; official result only for completed matches; insufficient-data messaging for upcoming matches). Never mixed with the internal `DEMO` simulator.
-- **Real Cricket News (GNews API):** Backend-only adapter (`backend/src/services/news/service.js`) authenticating via `X-Api-Key` header with 30-minute caching (`NEWS_CACHE_TTL_MS=1800000`), request coalescing, deduplication, cricket-relevance filtering (excluding unrelated movie/entertainment reviews), newest-first sorting, stale `429` cache fallback, and explicit free-plan 12-hour delay disclosure.
-- **Real Gemini AI Features (`backend/src/services/realMatchAiService.js` + `askService.js`):**
-  - **AI Match Insights** (`GET /api/cricket/insights`), **AI Match Analysis** (`GET /api/cricket/matches/:id/analysis`), **Prediction Explanations** (`GET /api/cricket/matches/:id/prediction`), and **Ask the Match** chat (`POST /api/cricket/matches/:id/ask`).
-  - Cached by match-state digest, grounded in verified match facts, with explicit source badges (`Gemini analysis`, `Match facts`, `Fallback`, `Data unavailable`).
-  - Background simulator AI commentary is disabled by default (`SIM_AI_COMMENTARY=false`) to prevent exhausting LLM API quotas.
-- **Demo Match Simulator & Match APIs:** Server-side simulator driving the clearly labelled `DEMO` match (`India vs Australia`) at `SIM_INTERVAL_MS` (≤ 3000 ms), rolling over cycles after completion, with admin controls (`start`, `pause`, `step`, `reset`) and REST endpoints for match list, match details, and ball replay (`?since=`).
-- **Native WebSocket Hub & Replay:** Built on `ws` (`noServer: true` on `/ws?matchId=<id>&since=<seq>`). Features initial snapshots, per-match 1,000-delivery ring buffer, contiguous `mergeReplay`, single-stringify broadcast, 25 s heartbeat pings, and 1 MB slow-client backpressure termination. No Socket.IO dependency.
-- **Over Predictions & Leaderboard:** Bucket predictions (`0-5`, `6-10`, `11+`), strict server-side open/locked window checks, duplicate protection (`409 PREDICTION_DUPLICATE`), idempotent scoring on `over_end` (10 pts exact, 3 pts adjacent), live WebSocket updates, and deterministic leaderboard ordering.
-- **Moderated Fan Chat:** Chronological history (`GET /api/matches/:id/chat`, latest 50), authenticated posting (`POST /api/matches/:id/chat`), sliding-window rate limiter (`5` messages / `10 s` per user with `Retry-After`), LLM moderation with local normalized blocklist/spam fallback (`422 MESSAGE_BLOCKED`), plain-text React rendering, and live WebSocket broadcast.
-- **AI Commentary & Ask the Match:**
-  - Non-blocking asynchronous commentary queue (concurrency `2`, max pending `50`, `4 s` timeout), strict `validateCommentary`, and deterministic template fallback.
-  - Fact-sheet builder (`backend/src/domain/factSheet.js`), numeric grounding validator (`backend/src/domain/grounding.js`), deterministic intent router, prompt-injection wrapping, IP rate limiter (`10` / `60 s`), refusal for unsupported questions, and grounded template fallback.
-- **Responsive Accessible Frontend:**
-  - Deep-navy sports-broadcast UI (lime + cyan accents) with pill-style responsive `Navbar`, real-photo hero carousel, split-arena **VS Upcoming Match Cards** with live countdowns and interactive **Match Preview Modal**, dedicated **`/news`** and **`/credits`** pages, real **Match Centre** with `Statistical Prediction`, `AI Match Analysis`, and modern **Ask the Match** chat thread (`Retry` + typing indicator), `Login`, and `Signup`.
-  - No public Demo/Simulator banners or dev `"API connected"` badges on the public Home UI.
-  - Strict dev CORS support for `http://localhost:5173` and `http://localhost:5174` (exact origin allowlist required in production; wildcard `*` stripped).
-  - Live `useMatchFeed` hook, `feedReducer`, jittered exponential backoff WebSocket client, accessible `aria-live` announcements, and mobile safe-area bottom navigation.
+## Project Overview
 
-## 3. Tech Stack
+Cricket fans follow matches on their phones and expect instant scores, crisp commentary, and lively fan interaction the moment a ball is bowled. When thousands of fans open the same match screen simultaneously, polling falls behind, dropped connections miss balls, and static scorecards feel lifeless.
 
-| Layer | Technologies |
-| :--- | :--- |
-| **Frontend** | React 19, Vite 6, JavaScript (ES Modules), Tailwind CSS 4, React Router 7, Lucide React |
-| **Backend** | Node.js, Express 5, JavaScript (ES Modules), native `ws`, Zod 3, bcrypt, jsonwebtoken, dotenv, cors |
-| **Database Layer** | Repository abstraction with **Prisma 6.19.3 / Supabase PostgreSQL 17.12** (verified) and **in-memory** fallback for tests/demo mode |
-| **Optional LLM Adapters** | `none` (default), `gemini`, `groq`, `openrouter` (backend-only via `fetch` + `AbortSignal.timeout`) |
-| **Testing** | Vitest, Supertest, `fast-check`, React Testing Library, `jest-dom`, `jsdom` |
-| **Language** | JavaScript ES Modules only (`0` TypeScript/TSX files) |
+**Krikbuzz Live** solves this with a full-stack **JavaScript ES-module monorepo** featuring:
 
-## 4. Architecture
+- A **native WebSocket hub (`ws`)** with contiguous sequence numbers and automatic reconnect replay so fans never miss a delivery.
+- A **persistent PostgreSQL backend (Supabase + Prisma 6)** with clean repository abstraction (in-memory repositories remain available for tests and zero-DB local runs).
+- **Real official match data** from **CricketData.org / CricAPI** strictly separated from the **20-over simulated India vs Australia Live Demo**.
+- **Grounded AI features** powered by **Gemini** (with deterministic template fallbacks so scores and stats are never fabricated).
 
-```text
-React Frontend (Vite + Tailwind)
-  ├── REST via services/api.js (Bearer JWT, /api/*)
-  └── Native WebSocket via services/liveSocket.js (/ws?matchId=demo&since=N)
-        │
-Express 5 Backend (createApp({ repos, llm, bus, ... }))
-  ├── Auth, Match, Prediction, Chat & Ask routes/controllers
-  ├── Pure domain modules (scoring, replay, buckets, predictionWindow,
-  │     rateLimiter, moderation, commentary, factSheet, grounding)
-  ├── Services (simulator, predictionService, chatService,
-  │     commentaryService, askService, llm adapters)
-  ├── Local EventEmitter bus (backend/src/events/bus.js)
-  ├── Native ws hub + 1,000-ball ring buffer (backend/src/socket/hub.js)
-  └── Repository layer (in-memory default | Prisma/PostgreSQL ready)
+---
+
+## Key Features
+
+### ✅ Implemented & Verified
+
+- **Full-Screen Cricket Stadium Slider (`/`):** Edge-to-edge auto-rotating 5-slide stadium showcase with arrows, indicator dots, touch swipe, headline, action buttons, and dynamic Live / Upcoming / Results counters — zero vertical scrolling on desktop or mobile.
+- **Clean 6-Item Navigation:** `Home`, `Live`, `Live Demo` (distinctive pill), `Upcoming`, `Results`, and `News` — with Predictions and Leaderboard neatly tucked inside Live Demo.
+- **Official Real-World Matches (`/live`, `/upcoming`, `/results`):** Powered exclusively by **CricketData.org / CricAPI** with server-side caching, request coalescing, quota cooldown protection, `/match_info` live enrichment, `/match_scorecard` normalization, IST (`Asia/Kolkata`) time conversion, and strict filtering of past/TBC/TBD fixtures.
+- **Official Cricket News (`/news`):** Powered by **GNews API** with backend caching, deduplication, and cricket relevance filtering.
+- **20-Over Simulated Live Demo (`/demo`):** Always-live **India vs Australia** T20 match driven by the backend simulator (1 delivery every ~2.5s), full player names, crisp SVG country flags, team-coloured player avatars, automatic innings transitions, and continuous looping.
+- **Real-Time Scoreboard & Full Scorecards:** Prominent striker, non-striker, and bowler cards (`R`, `B`, `4s`, `6s`, `SR`, `O`, `M`, `R`, `W`, `Econ`), `CRR`, `RRR`, target, partnership, fall of wickets, and last 6 balls.
+- **Readable Ball-by-Ball Commentary:** Colour-coded timeline cards highlighting `LATEST`, `FOUR`, `SIX`, `WICKET`, `EXTRA`, and `DOT BALL`, with filter pills (`All`, `Boundaries`, `Wickets`).
+- **Native WebSocket Hub & Reconnect Replay:** Sequence-numbered broadcasts (`seq`), in-memory ring buffer, and automatic REST gap replay (`/api/matches/:id/balls?since=...`) so reconnecting fans catch up without duplicates or gaps.
+- **Optional Redis Pub/Sub Scaling:** Multi-instance event bus via `ioredis` when `REDIS_URL` is configured (falls back cleanly to single-instance event bus when unset).
+- **Authentication & Role-Based Access:** Bcrypt password hashing, JWT authentication, `fan` and `admin` roles, `ADMIN_EMAILS` allowlist, and protected endpoints.
+- **Over Predictions & Scoring:** Two-step card selection + explicit Submit button inside Live Demo; server-side locking when ball 1 is bowled; duplicate prevention (`409` + DB unique constraint); scoring `10 pts` exact, `3 pts` adjacent, `0 pts` miss.
+- **Fan Leaderboard:** Top-3 podium cards, monogram avatars, total points, exact hits, total predictions, accuracy %, active streak, and logged-in user highlight (includes an idempotent seed script for 12 clearly labeled `(Demo)` fan accounts).
+- **Real-Time Fan Chat:** WebSocket-broadcast chat persisted in Supabase PostgreSQL with user avatars, timestamps, `5 messages / 10s` rate limiting (`429`), and AI/local moderation (`422`).
+- **Ask the Match (AI Assistant):** Grounded Q&A using a deterministic match fact sheet + **Gemini** (automatically falls back to grounded templates if unavailable or if an LLM invents numbers).
+- **AI Innings Summaries:** Generates 3 grounded highlights at innings completion (`GET /api/matches/:id/summaries`).
+- **Responsive Design:** Verified cleanly across mobile (`375px`), tablet (`768px`), laptop (`1366×768`), and desktop (`1440×900`).
+
+> **Note:** Predictions and Leaderboard rank-movement arrows and Today/Overall filter tabs are intentionally omitted because the database stores per-match scored predictions without historical rank snapshots.
+
+---
+
+## Screenshots
+
+| Home — Full-Screen Stadium Slider | Live Demo — 20-Over Scoreboard & Commentary |
+| --- | --- |
+| ![Home full-screen slider](screenshots/home-slider.png) | ![Live Demo 20-over scoreboard and commentary](screenshots/live-demo-scoreboard-commentary.png) |
+
+| Live Demo — Batting & Bowling Scorecard | Live Demo — Over Predictions |
+| --- | --- |
+| ![Live Demo scorecard](screenshots/live-demo-scorecard.png) | ![Live Demo predictions](screenshots/live-demo-predictions.png) |
+
+| Live Demo — Top-3 Podium & Leaderboard | Live Demo — Real-Time Fan Chat |
+| --- | --- |
+| ![Live Demo leaderboard](screenshots/live-demo-leaderboard.png) | ![Live Demo fan chat](screenshots/live-demo-chat.png) |
+
+| Live Demo — Ask the Match (AI) | Official Upcoming Matches (IST) |
+| --- | --- |
+| ![Live Demo Ask the Match](screenshots/live-demo-ask-ai.png) | ![Official upcoming matches](screenshots/upcoming-real-matches.png) |
+
+---
+
+## Technology Stack
+
+| Layer | Technologies Actually Used |
+| --- | --- |
+| **Frontend** | React 19, Vite 6, Tailwind CSS 4, React Router 7, Lucide React (JavaScript ES Modules / JSX) |
+| **Backend** | Node.js, Express 5, native WebSocket (`ws`), Zod validation, dotenv, CORS |
+| **Database & ORM** | Supabase PostgreSQL, Prisma 6.19 (`@prisma/client`), plus in-memory repository fallback for tests |
+| **Auth & Security** | JWT (`jsonwebtoken`), `bcrypt` password hashing, server-side rate limiting & moderation |
+| **AI / LLM** | Google Gemini via configurable LLM adapter (`LLM_PROVIDER=gemini`) with grounded fact-sheet guardrails |
+| **External Data** | CricketData.org / CricAPI (official live, upcoming, completed, scorecards, squads), GNews API (cricket news) |
+| **Optional Scaling** | Redis pub/sub adapter (`ioredis`) activated when `REDIS_URL` is configured |
+| **Testing** | Vitest 5, fast-check (property-based tests), Supertest, React Testing Library, jsdom |
+
+*Zero TypeScript/TSX anywhere — 100% readable JavaScript ES modules.*
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  User["Fan (Browser / Phone)"] --> FE["React 19 + Vite Frontend"]
+  FE -->|"REST JSON (/api)"| API["Express 5 API"]
+  FE <-->|"Native WebSocket (/ws)"| HUB["WebSocket Hub (ws)"]
+
+  API --> REPO["Repository Abstraction"]
+  REPO --> DB[("Supabase PostgreSQL\n(Prisma 6)")]
+
+  SIM["20-Over Demo Simulator\n(matchId=demo)"] -->|"Score + Persist"| REPO
+  SIM -->|"Publish Events"| BUS["Event Bus\n(In-Memory / Optional Redis)"]
+  BUS --> HUB
+  BUS --> PRED["Prediction Scorer\n& Commentary"]
+
+  API --> CD["CricketData.org / CricAPI\n(Cache + Coalescing)"]
+  API --> GN["GNews API\n(30m+ Cache)"]
+  API --> LLM["Gemini AI Adapter\n(Commentary / Ask / Moderation)"]
 ```
 
-## 5. Folder Structure
+---
 
-```text
-krikbuzz-live/
-├── .env.example
-├── .gitignore
-├── ARCHITECTURE.md
-├── package.json
-├── README.md
-├── backend/
-│   ├── package.json
-│   ├── prisma/schema.prisma
-│   ├── src/
-│   │   ├── app.js
-│   │   ├── server.js
-│   │   ├── config/env.js
-│   │   ├── controllers/
-│   │   ├── db/prisma.js
-│   │   ├── domain/
-│   │   ├── events/bus.js
-│   │   ├── middleware/
-│   │   ├── repositories/
-│   │   │   ├── memory/
-│   │   │   └── prisma/
-│   │   ├── routes/
-│   │   ├── scripts/seedAdmin.js
-│   │   ├── services/
-│   │   │   └── llm/
-│   │   ├── socket/hub.js
-│   │   └── utils/
-│   └── tests/
-└── frontend/
-    ├── index.html
-    ├── package.json
-    ├── vite.config.js
-    └── src/
-        ├── App.jsx
-        ├── main.jsx
-        ├── assets/images/
-        ├── components/
-        │   └── match/
-        ├── context/AuthContext.jsx
-        ├── domain/feedReducer.js
-        ├── hooks/
-        ├── layouts/MainLayout.jsx
-        ├── pages/
-        ├── services/
-        └── styles/index.css
+## How Real-Time Updates Work
+
+1. **Delivery Generation:** The backend simulator (`backend/src/services/simulator.js`) generates a realistic cricket delivery every `SIM_INTERVAL_MS` (`2500ms` by default, capped `<= 3000ms`).
+2. **Scoring & Monotonic Sequence:** The pure deterministic scoring engine (`backend/src/domain/scoring.js`) calculates runs, wickets, legal balls, overs, maidens, strike rotation, partnership, fall of wickets, run rates, and target chase state. Each delivery receives a strictly increasing `seq` number.
+3. **Persistence First:** The delivery is saved to PostgreSQL (via Prisma repository) **before** updating live state and broadcasting.
+4. **WebSocket Broadcast:** The native `ws` hub pushes the serialized ball + scoreboard snapshot immediately to every subscribed client in milliseconds — commentary generation runs asynchronously and never delays score delivery.
+5. **Client Update:** Connected frontends deduplicate by `seq`, update the scoreboard/commentary live, and announce each new ball politely via an `aria-live` region.
+6. **Zero-Gap Reconnect Replay:** On disconnect/reconnect, clients pass their last seen `seq`. The backend replays missed deliveries in ascending order from the ring buffer / REST endpoint (`GET /api/matches/:id/balls?since=<seq>`) before resuming live events.
+
+---
+
+## Demo vs Official Match Data
+
+| Aspect | Official Matches (`/live`, `/upcoming`, `/results`) | Live Demo (`/demo`) |
+| --- | --- | --- |
+| **Source** | **CricketData.org / CricAPI** (sole official provider) | Built-in backend simulator (`matchId=demo`) |
+| **Labeling** | Official CricketData Live / Fixtures / Results | Clearly marked **`DEMO LIVE · SIMULATED`** |
+| **Mixes Data?** | **Never** — demo match is strictly excluded | Isolated under `/api/matches/demo` |
+| **Purpose** | Real-world scores, IST schedule, results & scorecards | Always-live 20-over T20 showcase for WS replay, predictions, chat & AI |
+
+---
+
+## Installation and Setup
+
+### Prerequisites
+- **Node.js 20+** (tested on Node.js v24)
+- **npm 10+** (workspaces enabled)
+- Optional: a **Supabase PostgreSQL** project (or local PostgreSQL), **CricketData.org** API key, **GNews** API key, and **Gemini** API key.
+
+### 1. Clone & Install
+
+```bash
+git clone https://github.com/Pooja-1109/Krikbuzz-Live.git
+cd Krikbuzz-Live
+npm install
 ```
 
-## 6. Key API & WebSocket Endpoints
+*(npm workspaces automatically install both `frontend/` and `backend/` dependencies.)*
 
-| Protocol / Method | Path | Auth | Purpose |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/health` | Public | Server health (`{"status":"ok"}`) |
-| `POST` | `/api/auth/signup` | Public | Register fan (or admin if in `ADMIN_EMAILS`) |
-| `POST` | `/api/auth/login` | Public | Issue JWT token |
-| `GET` | `/api/auth/me` | Bearer JWT | Return current sanitized user |
-| `GET` | `/api/cricket/insights` | Public | Real-match slate summary (cached Gemini + fallback) |
-| `GET` | `/api/cricket/matches` | Public | Real CricketData matches grouped (`live`, `upcoming`, `completed`, `unknown`), cached |
-| `GET` | `/api/cricket/matches/:id` | Public | Single real CricketData match summary (no invented commentary/scorecard) |
-| `GET` | `/api/cricket/matches/:id/squad` | Public | Confirmed squad list (only when `hasSquad === true`) |
-| `GET` | `/api/cricket/matches/:id/prediction` | Public | Statistical prediction + grounded Gemini explanation |
-| `GET` | `/api/cricket/matches/:id/analysis` | Public | Verified match facts + calculations + Gemini analysis |
-| `POST` | `/api/cricket/matches/:id/ask` | Public (IP limited) | Grounded real-match Ask the Match Q&A |
-| `GET` | `/api/news` | Public | Filtered GNews cricket headlines (30-min cache, `X-Api-Key` header) |
-| `GET` | `/api/matches` | Public | List demo simulator matches with live score summary |
-| `GET` | `/api/matches/:id` | Public | Match details & scoreboard snapshot |
-| `GET` | `/api/matches/:id/balls?since=0` | Public | Ball replay in ascending `seq` order |
-| `GET` | `/api/matches/:id/summaries` | Public | Persisted 3-highlight innings summaries |
-| `POST` | `/api/matches/:id/simulate` | Admin JWT | Simulator controls (`start`, `pause`, `step`, `reset`) |
+### 2. Configure Environment Variables
+
+Copy `.env.example` to `.env` in the repository root and fill in your credentials (never commit `.env`):
+
+```powershell
+Copy-Item .env.example .env
+```
+
+### 3. Database Setup & Prisma Migrations (PostgreSQL / Supabase)
+
+```bash
+npm run prisma:generate --workspace=backend
+npx prisma migrate deploy --schema=backend/prisma/schema.prisma
+```
+
+*(Optional)* Seed 12 clearly labeled demo fan accounts + historical demo predictions for the Live Demo leaderboard (idempotent — safe to run repeatedly):
+
+```bash
+node backend/scripts/seedDemoFans.js
+```
+
+*(Optional)* Seed an admin user (requires `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`):
+
+```bash
+npm run seed:admin --workspace=backend
+```
+
+### 4. Run in Development
+
+Start both backend and frontend together from the repository root:
+
+```bash
+npm run dev
+```
+
+Or run them separately:
+
+```bash
+npm run dev:backend   # http://localhost:5000
+npm run dev:frontend  # http://localhost:5173
+```
+
+### Local URLs
+- **Frontend:** `http://localhost:5173`
+- **Backend API:** `http://localhost:5000/api`
+- **Health Check:** `http://localhost:5000/api/health`
+- **WebSocket:** `ws://localhost:5000/ws?matchId=demo`
+
+---
+
+## Environment Variables
+
+Exact variable names read by `backend/src/config/env.js` (placeholders only in `.env.example`):
+
+| Variable | Description | Default |
+| --- | --- | --- |
+| `PORT` | Backend HTTP port | `5000` |
+| `NODE_ENV` | `development` \| `production` \| `test` | `development` |
+| `CORS_ORIGIN` | Allowed frontend origin(s), comma-separated | `http://localhost:5173` |
+| `DATABASE_URL` | Pooled PostgreSQL connection string (Supabase port `6543`) | *(optional in dev)* |
+| `DIRECT_URL` | Direct PostgreSQL URL for Prisma migrations (port `5432`) | *(optional)* |
+| `JWT_SECRET` | Secret for signing JWT tokens (min 16 chars) | *(ephemeral in dev)* |
+| `JWT_TTL` | Token expiration | `12h` |
+| `ADMIN_EMAILS` | Comma-separated emails granted `admin` role on signup | `""` |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Optional credentials for `seed:admin` script | *(blank)* |
+| `DEMO_OVERS` | Simulator overs setting (live `"demo"` runs 20-over T20) | `5` |
+| `SIM_INTERVAL_MS` | Delay between simulated balls (`100`–`3000` ms) | `2500` |
+| `SIMULATOR_ENABLED` | Set `false` on secondary horizontally-scaled nodes | `true` |
+| `LLM_PROVIDER` | `gemini` \| `groq` \| `openrouter` \| `none` | `none` |
+| `LLM_API_KEY` | API key for the configured LLM provider (e.g., Gemini key) | *(blank)* |
+| `LLM_MODEL` | Model identifier (e.g., `gemini-flash-lite-latest`) | *(provider default)* |
+| `SIM_AI_COMMENTARY` | Enable LLM calls for background simulator commentary | `false` |
+| `REDIS_URL` | Optional Redis URL for horizontal WS pub/sub scaling | *(blank)* |
+| `CRICKET_DATA_PROVIDER` | `cricketdata` \| `none` | `cricketdata` |
+| `CRICKET_API_BASE_URL` | CricketData / CricAPI base URL | `https://api.cricapi.com/v1` |
+| `CRICKET_API_KEY` | CricketData.org API key (backend only) | *(blank)* |
+| `CRICKET_CACHE_TTL_MS` | Match-list cache duration in ms | `300000` |
+| `CRICKET_POLL_INTERVAL_MS` | Optional background poll interval (`0` = on-demand) | `0` |
+| `CRICKET_UPCOMING_WINDOW_DAYS` | Optional IST upcoming day filter (`0` = all future) | `0` |
+| `NEWS_API_PROVIDER` | `gnews` \| `none` | `gnews` |
+| `NEWS_API_BASE_URL` | GNews API base URL | `https://gnews.io/api/v4` |
+| `NEWS_API_KEY` | GNews API key (backend only) | *(blank)* |
+| `NEWS_CACHE_TTL_MS` | News cache TTL in ms | `1800000` |
+| `VITE_API_URL` | Optional frontend API origin override (blank uses Vite proxy) | `""` |
+
+---
+
+## API Documentation
+
+### System & Auth
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Public | Server health status (`{ status: "ok" }`) |
+| `POST` | `/api/auth/signup` | Public | Create user (`{ name, email, password }`) |
+| `POST` | `/api/auth/login` | Public | Login and receive JWT (`{ email, password }`) |
+| `GET` | `/api/auth/me` | JWT | Current authenticated user profile |
+
+### Simulated Match & Interactive Features (`/api/matches`)
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/matches` | Public | List simulated matches (`demo`) |
+| `GET` | `/api/matches/:id` | Public | Match details and live scoreboard snapshot |
+| `GET` | `/api/matches/:id/balls?since=<seq>` | Public | Replay deliveries with `seq > since` |
+| `GET` | `/api/matches/:id/summaries` | Public | AI / fact-based innings highlights |
+| `POST` | `/api/matches/:id/simulate` | Admin | Control simulator (`start`, `pause`, `step`, `reset`) |
 | `GET` | `/api/matches/:id/predictions/open` | Public | Current prediction window status |
-| `POST` | `/api/matches/:id/predictions` | Bearer JWT | Submit over prediction |
-| `GET` | `/api/matches/:id/predictions/me` | Bearer JWT | Authenticated user's predictions & points |
-| `GET` | `/api/matches/:id/leaderboard` | Public | Ranked leaderboard |
-| `GET` | `/api/matches/:id/chat` | Public | Latest 50 chat messages (chronological) |
-| `POST` | `/api/matches/:id/chat` | Bearer JWT | Rate-limited, moderated chat post |
-| `POST` | `/api/matches/:id/ask` | Public (IP limited) | Grounded match Q&A |
-| `WS` | `/ws?matchId=demo&since=<seq>` | Public | Snapshot, live events, and reconnect replay |
+| `GET` | `/api/matches/:id/predictions/me` | JWT | Logged-in user's predictions & total points |
+| `POST` | `/api/matches/:id/predictions` | JWT | Submit prediction (`{ innings, over, bucket }`: `0-5` \| `6-10` \| `11+`) |
+| `GET` | `/api/matches/:id/leaderboard` | Public | Ranked leaderboard (points, exact, total, accuracy %, streak) |
+| `GET` | `/api/matches/:id/chat` | Public | Recent chat history (latest 50 messages) |
+| `POST` | `/api/matches/:id/chat` | JWT | Post moderated chat message (`5 / 10s` rate limit; `422` if blocked) |
+| `POST` | `/api/matches/:id/ask` | Public | Grounded Q&A (`{ question }`) |
 
-## 7. Environment Setup
+### Official CricketData & News
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/cricket/matches` | Public | Cached live, upcoming, completed, delayed & unknown matches |
+| `GET` | `/api/cricket/matches/:id` | Public | Detailed match info (enriched via `/match_info` + scorecard) |
+| `GET` | `/api/cricket/matches/:id/scorecard` | Public | Normalized official scorecard (`/match_scorecard`) |
+| `GET` | `/api/cricket/matches/:id/squad` | Public | Announced team squads (`/match_squad`) |
+| `GET` | `/api/cricket/matches/:id/prediction` | Public | Statistical win probability / projection |
+| `GET` | `/api/cricket/matches/:id/analysis` | Public | Grounded match analysis |
+| `GET` | `/api/cricket/insights` | Public | Real-match insights feed |
+| `POST` | `/api/cricket/matches/:id/ask` | Public | Grounded Q&A for official matches |
+| `GET` | `/api/news` | Public | Cached, filtered cricket news from GNews |
 
-Create a single gitignored **root `.env`** file (do not place real secrets in `.env.example`):
+---
 
-- `PORT` (default `5000`)
-- `NODE_ENV` (`development` | `production` | `test`)
-- `CORS_ORIGIN` (default `http://localhost:5173`)
-- `DATABASE_URL` *(Supabase pooled connection string, port `6543`, `?pgbouncer=true`; omit in dev to use in-memory mode)*
-- `DIRECT_URL` *(Supabase direct connection string, port `5432`, used by Prisma migrations)*
-- `JWT_SECRET` *(≥ 16 chars; ephemeral dev secret generated if omitted in dev)*
-- `JWT_TTL` (default `12h`)
-- `ADMIN_EMAILS` *(comma-separated admin allowlist)*
-- `ADMIN_EMAIL` / `ADMIN_PASSWORD` *(optional seed script credentials)*
-- `DEMO_OVERS` (default `5`)
-- `SIM_INTERVAL_MS` (default `2500`, max `3000`)
-- `LLM_PROVIDER` (`none` | `gemini` | `groq` | `openrouter`, default `none`)
-- `LLM_API_KEY` / `LLM_MODEL` *(backend-only; verified live with `gemini-3-flash-preview`)*
-- `SIM_AI_COMMENTARY` *(default `false` — keeps background simulator from consuming LLM quota)*
-- `CRICKET_DATA_PROVIDER` (`cricketdata` | `none`) / `CRICKET_API_KEY` / `CRICKET_API_BASE_URL` / `CRICKET_CACHE_TTL_MS`
-- `NEWS_API_PROVIDER` (`gnews` | `none`) / `NEWS_API_KEY` / `NEWS_API_BASE_URL` / `NEWS_CACHE_TTL_MS` *(default `1800000` = 30 min)*
-- `REDIS_URL` *(optional — reserved for Task 14 horizontal scaling)*
-- `VITE_API_URL` *(optional frontend override; leave blank in dev to use Vite proxy; set to deployed backend origin in production if hosted separately)*
+## Testing & Verification
 
-> **Security Note:** Do not store API keys inside `.env.example`. If any provider key was placed in `.env.example`, move it to root `.env`, clear `.env.example`, and rotate the key.
-
-## 8. Installation, Run & Test Commands
-
-Prerequisites: **Node.js 20+** and **npm**. On Windows PowerShell, use `npm.cmd`.
+Run the full test suite and production build from the root folder:
 
 ```bash
-# Install dependencies
-npm.cmd install
-
-# Run backend and frontend together in development
-npm.cmd run dev
-
-# Or run separately
-npm.cmd run dev:backend     # http://localhost:5000
-npm.cmd run dev:frontend    # http://localhost:5173
-
-# Run all backend and frontend tests (unit, contract, property, WS load, UI)
-npm.cmd test
-
-# Build frontend for production
-npm.cmd run build
-
-# Start backend in production/standard mode
-npm.cmd start
+npm test         # Runs all backend + frontend Vitest suites
+npm run build    # Vite production build
 ```
 
-When PostgreSQL is configured in root `.env`:
+Latest verified local results:
+- **Backend:** `26 / 26` test files, **`124 / 124`** tests passed (including property-based tests and a **50-client WebSocket load test**: avg latency `~2.8–4.1 ms`, max `< 20 ms`, `0` missing, `0` duplicates).
+- **Frontend:** `4 / 4` test files, **`17 / 17`** tests passed.
+- **Production build:** `vite build` succeeded cleanly.
+- **Security:** Zero `.env` secrets, API keys, or TypeScript files committed.
 
-```bash
-npm.cmd exec --workspace=backend prisma migrate dev --name init
-npm.cmd run prisma:generate --workspace=backend
-npm.cmd run seed:admin --workspace=backend
+---
+
+## Project Structure
+
+```text
+Krikbuzz-Live/
+├── backend/
+│   ├── prisma/
+│   │   ├── migrations/
+│   │   └── schema.prisma
+│   ├── scripts/
+│   │   └── seedDemoFans.js       # Idempotent 12-fan leaderboard seed
+│   └── src/
+│       ├── config/env.js         # Zod env validation
+│       ├── controllers/          # HTTP request handlers
+│       ├── db/prisma.js          # Prisma client singleton
+│       ├── domain/               # Pure scoring, normalizer, factSheet, buckets
+│       ├── events/               # In-memory & optional Redis pub/sub bus
+│       ├── middleware/           # Auth, role checks, error handler, logger
+│       ├── repositories/         # Prisma & in-memory repository layers
+│       ├── routes/               # Express route definitions
+│       ├── services/             # Simulator, CricketData, GNews, LLM, chat, ask, predictions
+│       ├── socket/hub.js         # Native ws hub + ring buffer replay
+│       ├── app.js                # DI Express app factory
+│       └── server.js             # Entry point & graceful shutdown
+├── frontend/
+│   └── src/
+│       ├── assets/images/        # Local optimized stadium photographs (.webp)
+│       ├── components/           # Navbar, Footer, match cards, Match Centre panels
+│       ├── context/              # AuthContext, LanguageContext
+│       ├── domain/               # feedReducer, match insights helpers
+│       ├── hooks/                # useMatchFeed, useRealCricketData, useBackendHealth
+│       ├── layouts/MainLayout.jsx
+│       ├── pages/                # Home, Live, Upcoming, Results, News, Demo, RealMatchCentre, Auth
+│       ├── services/             # api.js, liveSocket.js
+│       └── styles/index.css      # Tailwind CSS v4 theme tokens
+├── screenshots/                  # Verified app screenshots
+├── .env.example                  # Blank placeholder environment template
+├── .gitignore
+├── package.json                  # npm workspaces root
+└── README.md
 ```
 
-## 9. Demo Mode Explanation
+---
 
-When `DATABASE_URL` is omitted in development, the backend runs with **in-memory repositories** and starts the simulated `demo` match (`India vs Australia`) automatically. Scores, commentary, predictions, leaderboard rankings, and fan chat are completely real end-to-end inside the running server, and reset on restart. When `LLM_PROVIDER=none` (or when an external LLM fails/times out), commentary, Ask the Match, and moderation use deterministic local fallbacks so match delivery is never blocked.
+## Future Improvements
 
-## 10. Current Limitations
+- Persistent historical leaderboard snapshots for daily / weekly / all-time tabs and rank-movement indicators.
+- Push notifications for wickets, innings breaks, and match starts.
+- Progressive Web App (PWA) installability and offline scoreboard view.
+- Admin dashboard UI for live simulator controls and chat moderation logs.
+- Multi-instance load testing with live Redis pub/sub enabled.
 
-- **External LLM:** Verified live with **Gemini (`gemini-3-flash-preview`)** for Match Insights, Match Analysis, Match Preview, and Ask the Match (`gemini-flash-lite-latest` hit HTTP `429` daily free-tier quota during testing). Safe fallbacks handle quota/network errors automatically.
-- **GNews Free Plan:** Non-commercial use, 100 requests/day, max 10 articles/request, and a 12-hour article delay (disclosed on Home and `/news`).
-- **Live External Cricket Data:** Integrated via CricketData/CricAPI (free-tier quota `100` hits/day, `120 s` server cache). Summary endpoints do not include ball-by-ball commentary, individual player scorecards, or historical form; unavailable sections are honestly marked.
-- **Redis & Bonus Features (not yet started):** Redis pub/sub bus and leader lock (Task 14 in `tasks.md`), innings summaries, offline PWA / push notifications / voice Ask (Task 15), and cloud deployment verification (Task 17).
-- **Note on Prisma CLI + root `.env`:** At runtime, `backend/src/config/env.js` loads root `.env` automatically; when running Prisma CLI migrations manually from `backend/`, pass root `.env` variables in the environment so credentials remain in a single gitignored root `.env` file.
+---
 
-### Image Credits (Wikimedia Commons, local WebP — full list at `/credits`)
-- `hero-action.webp` — The Gabba international cricket match by Panthus (`CC0`)
-- `hero-stadium.webp` — *Lord's Cricket Ground.jpg* by Shryta234 (`CC BY-SA 4.0`, cropped)
-- `match-wankhede.webp` — *Wankhede stadium.jpg* by Manas46951 (`CC BY-SA 4.0`)
-- `stadium-mcg.webp` — *Melbourne Cricket Ground, west remote view 20230219 1.jpg* by DXR (`CC BY-SA 4.0`)
-- `cricket-ball.webp` — *Cricket ball on grass.jpg* by Matthew Bowden, www.digitallyrefreshing.com (`Attribution`)
+## Author
+
+**Pooja Admane**
+
+GitHub: [https://github.com/Pooja-1109](https://github.com/Pooja-1109)

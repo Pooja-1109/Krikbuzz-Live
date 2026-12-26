@@ -4,6 +4,7 @@ import {
   LogOut,
   Menu,
   Newspaper,
+  PlayCircle,
   Radio,
   Search,
   Trophy,
@@ -29,11 +30,12 @@ export function Navbar() {
   const location = useLocation();
 
   const navItems = [
-    { to: "/", label: t("nav.home"), icon: Home, matchHash: "" },
-    { to: "/#live", label: t("nav.live"), icon: Radio, matchHash: "#live" },
-    { to: "/#upcoming", label: "Upcoming", icon: CalendarDays, matchHash: "#upcoming" },
-    { to: "/news", label: t("nav.news"), icon: Newspaper, route: "/news" },
-    { to: "/#results", label: t("nav.results"), icon: Trophy, matchHash: "#results", desktopOnly: true },
+    { to: "/", label: "Home", icon: Home, route: "/" },
+    { to: "/live", label: "Live", icon: Radio, route: "/live" },
+    { to: "/demo", label: "Live Demo", icon: PlayCircle, route: "/demo", isDemo: true },
+    { to: "/upcoming", label: "Upcoming", icon: CalendarDays, route: "/upcoming" },
+    { to: "/results", label: "Results", icon: Trophy, route: "/results" },
+    { to: "/news", label: "News", icon: Newspaper, route: "/news" },
   ];
 
   useEffect(() => {
@@ -71,21 +73,36 @@ export function Navbar() {
   }
 
   function isItemActive(item) {
-    if (item.route) return location.pathname === item.route;
-    if (location.pathname !== "/") return false;
-    return location.hash === item.matchHash;
+    if (item.route === "/") return location.pathname === "/";
+    if (item.route === "/demo") {
+      return (
+        location.pathname === "/demo" ||
+        location.pathname.startsWith("/matches/")
+      );
+    }
+    if (item.route === "/live") {
+      return (
+        location.pathname === "/live" ||
+        location.pathname.startsWith("/live/")
+      );
+    }
+    return location.pathname === item.route;
   }
 
-  const pillClass = (active) =>
-    `items-center gap-1 lg:gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] lg:px-3.5 lg:text-xs font-semibold transition-all duration-200 ${
+  const pillClass = (active, isDemo = false) =>
+    `items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] xl:px-3 xl:text-xs font-semibold transition-all duration-200 ${
       active
-        ? "bg-gradient-to-r from-electric to-purple text-white shadow-[0_4px_16px_rgba(99,102,241,0.35)]"
-        : "border border-transparent text-ink-secondary hover:bg-white/6 hover:text-white"
+        ? isDemo
+          ? "bg-[#B7F34A] text-[#101B35] font-extrabold shadow-[0_6px_18px_rgba(183,243,74,0.38)]"
+          : "bg-gradient-to-r from-[#7655D9] via-[#4a6cd4] to-[#35D5E8] text-white shadow-[0_6px_18px_rgba(118,85,217,0.42)]"
+        : isDemo
+          ? "border border-[#B7F34A]/45 bg-[#B7F34A]/12 text-[#B7F34A] hover:bg-[#B7F34A]/22"
+          : "border border-transparent text-[#C3CEE0] hover:bg-white/10 hover:text-white"
     }`;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-purple/25 bg-gradient-to-r from-[#091229]/95 via-[#13193d]/95 to-[#091830]/95 backdrop-blur-md shadow-[0_8px_30px_rgba(3,9,20,0.58)]">
-      <div className="h-[2px] w-full bg-gradient-to-r from-coral via-purple via-50% to-cyan" aria-hidden="true" />
+    <header className="sticky top-0 z-40 border-b border-white/14 bg-gradient-to-r from-[#101B35]/80 via-[#172747]/78 to-[#203B68]/78 backdrop-blur-xl shadow-[0_10px_34px_rgba(10,18,40,0.42)]">
+      <div className="h-[2px] w-full bg-gradient-to-r from-[#B7F34A] via-[#35D5E8] to-[#7655D9]" aria-hidden="true" />
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 lg:gap-3 px-4 sm:px-6 lg:px-8">
         <Link
           to="/"
@@ -98,7 +115,7 @@ export function Navbar() {
 
         {/* Pill Navigation Group */}
         <nav
-          className="hidden md:flex items-center gap-0.5 lg:gap-1 rounded-full border border-white/10 bg-[#081326]/65 p-1 shadow-inner"
+          className="hidden md:flex items-center gap-0.5 lg:gap-1 rounded-full border border-white/14 bg-[#101B35]/55 backdrop-blur-md p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
           aria-label="Primary"
         >
           {navItems.map((item) => {
@@ -109,18 +126,18 @@ export function Navbar() {
               <NavLink
                 key={item.route}
                 to={item.to}
-                className={`${hideTablet} ${pillClass(active)}`}
+                className={`${hideTablet} ${pillClass(active, item.isDemo)}`}
               >
-                <Icon className="hidden lg:block h-3.5 w-3.5" />
+                <Icon className="hidden xl:block h-3.5 w-3.5" />
                 {item.label}
               </NavLink>
             ) : (
               <Link
                 key={item.to}
                 to={item.to}
-                className={`${hideTablet} ${pillClass(active)}`}
+                className={`${hideTablet} ${pillClass(active, item.isDemo)}`}
               >
-                <Icon className="hidden lg:block h-3.5 w-3.5" />
+                <Icon className="hidden xl:block h-3.5 w-3.5" />
                 {item.label}
               </Link>
             );

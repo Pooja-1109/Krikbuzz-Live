@@ -192,10 +192,12 @@ export function MatchCentrePage() {
           </div>
         ) : (
           <>
-            <ScoreboardHeader
-              scoreboard={scoreboard}
-              connectionStatus={connectionStatus}
-            />
+            <div id="demo-scoreboard" className="scroll-mt-20">
+              <ScoreboardHeader
+                scoreboard={scoreboard}
+                connectionStatus={connectionStatus}
+              />
+            </div>
 
             {/* Over-by-over summary strip */}
             {overSummary.length > 0 && (
@@ -222,12 +224,19 @@ export function MatchCentrePage() {
               </div>
             )}
 
-            {/* Keyboard-accessible tab bar */}
-            <div
-              className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 border-b border-line pb-3"
-              role="tablist"
-              aria-label={t("tabs.ariaLabel")}
-            >
+            {/* Keyboard-accessible tab bar + Live Score jump */}
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-line pb-3">
+              <a
+                href="#demo-scoreboard"
+                className="shrink-0 whitespace-nowrap rounded-lg bg-[#203B68]/85 border border-[#35D5E8]/40 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs sm:text-sm font-semibold text-[#35D5E8] hover:border-[#B7F34A] hover:text-[#B7F34A] transition-colors"
+              >
+                Live Score
+              </a>
+              <div
+                className="flex flex-wrap sm:flex-nowrap items-center gap-1.5"
+                role="tablist"
+                aria-label={t("tabs.ariaLabel")}
+              >
               {tabs.map((tab, idx) => {
                 const isSelected = activeTab === tab.key;
                 return (
@@ -254,6 +263,7 @@ export function MatchCentrePage() {
                   </button>
                 );
               })}
+              </div>
             </div>
 
             {/* Two-Column Content Area */}

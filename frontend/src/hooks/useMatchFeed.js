@@ -25,12 +25,18 @@ export function useMatchFeed(matchId) {
       setLoading(true);
       setError("");
       try {
-        const [detail, ballsRes, chatRes, boardRes, openRes] = await Promise.all([
-          fetchMatchDetail(matchId, signal),
-          fetchMatchBalls(matchId, 0, signal),
-          fetchChatHistory(matchId, signal).catch(() => ({ messages: [] })),
-          fetchLeaderboard(matchId, signal).catch(() => ({ leaderboard: [] })),
-          fetchOpenPrediction(matchId, signal).catch(() => null),
+        const chatPromise = fetchChatHistory(matchId, signal).catch(() => ({ messages: [] }));
+        const boardPromise = fetchLeaderboard(matchId, signal).catch(() => ({ leaderboard: [] }));
+        const openPromise = fetchOpenPrediction(matchId, signal).catch(() => null);
+
+        const detail = await fetchMatchDetail(matchId, signal);
+        const initialSince = Math.max(0, (detail.lastSeq ?? 0) - 60);
+        const ballsRes = await fetchMatchBalls(matchId, initialSince, signal);
+
+        const [chatRes, boardRes, openRes] = await Promise.all([
+          chatPromise,
+          boardPromise,
+          openPromise,
         ]);
 
         dispatch({

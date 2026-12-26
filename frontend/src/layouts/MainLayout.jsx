@@ -6,6 +6,7 @@ import { Navbar } from "../components/Navbar.jsx";
 
 export function MainLayout() {
   const { pathname, hash } = useLocation();
+  const isHome = pathname === "/";
 
   useEffect(() => {
     if (hash) {
@@ -19,12 +20,16 @@ export function MainLayout() {
   }, [pathname, hash]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-canvas text-ink">
+    <div
+      className={`flex flex-col bg-canvas text-ink ${
+        isHome ? "h-[100dvh] overflow-hidden" : "min-h-screen"
+      }`}
+    >
       <Navbar />
-      <main className="flex-1">
+      <main className={`flex-1 ${isHome ? "min-h-0 overflow-hidden" : ""}`}>
         <Outlet />
       </main>
-      <Footer />
+      {!isHome && <Footer />}
       <MobileBottomNav />
     </div>
   );

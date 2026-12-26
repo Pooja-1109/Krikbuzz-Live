@@ -140,7 +140,7 @@ export function FeaturedDemoMatchCard({ onStatusUpdate }) {
               Simulated Live
             </span>
             <span className="inline-flex items-center gap-1 rounded-full border border-amber/50 bg-amber/15 px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-amber uppercase">
-              Demo Match
+              Simulated Demo
             </span>
             <span className="rounded-full border border-white/15 bg-white/8 px-2.5 py-0.5 font-mono text-[10px] text-ink-secondary">
               Innings {scoreboard.innings ?? 1} · {scoreboard.oversLimit ?? 5}-over T5
@@ -243,28 +243,28 @@ export function FeaturedDemoMatchCard({ onStatusUpdate }) {
 
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                to="/matches/demo"
+                to="/demo"
                 className="inline-flex items-center gap-1.5 rounded-full bg-lime px-4 py-2 text-xs sm:text-sm font-extrabold text-canvas shadow-[0_6px_18px_rgba(182,240,66,0.3)] hover:bg-lime-dim transition-colors"
               >
-                Open Match Centre
+                Open Demo Live
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
-                to="/matches/demo?tab=predictions"
+                to="/demo?tab=predictions"
                 className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-3 py-2 text-xs font-semibold text-white hover:border-coral hover:text-coral transition-colors"
               >
                 <Target className="h-3.5 w-3.5" />
                 Predict
               </Link>
               <Link
-                to="/matches/demo?tab=chat"
+                to="/demo?tab=chat"
                 className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-3 py-2 text-xs font-semibold text-white hover:border-cyan hover:text-cyan transition-colors"
               >
                 <MessageSquare className="h-3.5 w-3.5" />
                 Chat
               </Link>
               <Link
-                to="/matches/demo?tab=ask"
+                to="/demo?tab=ask"
                 className="inline-flex items-center gap-1 rounded-full border border-purple/40 bg-purple/15 px-3 py-2 text-xs font-semibold text-white hover:border-purple hover:bg-purple/30 transition-colors"
               >
                 <Sparkles className="h-3.5 w-3.5 text-cyan" />
@@ -278,7 +278,7 @@ export function FeaturedDemoMatchCard({ onStatusUpdate }) {
         <p className="flex items-center gap-1.5 text-[11px] text-ink-muted border-t border-white/10 pt-3">
           <Trophy className="h-3.5 w-3.5 shrink-0 text-amber" />
           <span>
-            Built-in simulated match powering WebSocket replay, predictions, chat moderation, and AI commentary. Strictly separate from official CricketData matches below.
+            Built-in simulated match powering WebSocket replay, predictions, chat moderation, and AI commentary. Strictly separate from official live matches below.
           </span>
         </p>
       </div>

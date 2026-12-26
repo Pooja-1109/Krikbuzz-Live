@@ -147,9 +147,9 @@ export const TRANSLATIONS = {
       wicketsLeft: "Wkts Left",
       staleTitle: "Live update may be delayed",
       stalePastDuration:
-        "This match started {mins} min ago. The score shown is the latest sent by CricketData and has not updated recently.",
+        "This match started {mins} min ago. The score shown is the latest sent by the cricket data provider and has not updated recently.",
       staleNoUpdates:
-        "No new score changes received from CricketData in the last {mins} min.",
+        "No new score changes received from the cricket data provider in the last {mins} min.",
       staleCachedError:
         "Showing the most recent cached score while live updates reconnect.",
       staleProviderDelayed:
@@ -188,7 +188,7 @@ export const TRANSLATIONS = {
       turningPoints: "Turning Points",
       unavailableProviderTitle: "Data Unavailable From Provider",
       unavailableProviderBody:
-        "Only verified fields returned by CricketData are shown. Ball-by-ball commentary, batting & bowling scorecards, individual player statistics, fall of wickets, partnerships, and historical team form are not included in the summary feed and are never invented.",
+        "Only verified fields returned by the active cricket provider are shown. Ball-by-ball commentary, fall of wickets, partnerships, and historical team form are never invented.",
       geminiAnalysis: "Gemini analysis",
       fallbackQuota: "Fallback (Gemini quota reached)",
       fallbackUnavailable: "Fallback (Gemini unavailable)",
