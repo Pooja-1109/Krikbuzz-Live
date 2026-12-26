@@ -188,6 +188,9 @@ export function createPushService({
       }
     }
 
+    console.log(
+      `[push] Wicket alert dispatched (match=${matchId}, sent=${sent}, failed=${failed}, removed=${removed})`
+    );
     return { sent, failed, removed, skipped: false };
   }
 

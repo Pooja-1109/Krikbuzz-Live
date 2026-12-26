@@ -14,7 +14,6 @@ import {
 } from "../components/OfflineScorecardNotice.jsx";
 import { SafeImage } from "../components/SafeImage.jsx";
 import { ErrorView, LoadingView } from "../components/StateViews.jsx";
-import { WicketAlertsPanel } from "../components/WicketAlertsPanel.jsx";
 import { useLanguage } from "../context/LanguageContext.jsx";
 import { useMatchFeed } from "../hooks/useMatchFeed.js";
 import { fetchMatches, fetchMatchSummaries } from "../services/api.js";
@@ -222,6 +221,7 @@ export function MatchCentrePage() {
                 connectionStatus={connectionStatus}
                 isOffline={showingOffline}
                 lastUpdatedAt={offlineTimestamp}
+                matchId={activeMatchId}
               />
             </div>
 
@@ -363,15 +363,6 @@ export function MatchCentrePage() {
                     </p>
                   </div>
                 </div>
-
-                <p className="rounded-xl border border-line bg-surface px-4 py-3 text-xs leading-relaxed text-ink-muted">
-                  {t("match.demoDisclaimer")}
-                </p>
-
-                <WicketAlertsPanel
-                  matchId={activeMatchId}
-                  matchLabel={`${scoreboard?.teamA || "India"} vs ${scoreboard?.teamB || "Australia"}`}
-                />
 
                 {summaries.length > 0 && (
                   <div className="rounded-xl border border-cyan/30 bg-surface p-4 space-y-3">

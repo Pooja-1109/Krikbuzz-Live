@@ -281,4 +281,18 @@ describe("Real-time Wicket Push Notifications", () => {
       "/matches/custom-1"
     );
   });
+
+  it("normalizes bare email VAPID_SUBJECT and trims whitespace on VAPID keys", async () => {
+    const { parseEnv } = await import("../src/config/env.js");
+    const parsed = parseEnv({
+      NODE_ENV: "production",
+      VAPID_PUBLIC_KEY: "  pub-key-123  ",
+      VAPID_PRIVATE_KEY: "  priv-key-456\n",
+      VAPID_SUBJECT: "alerts@example.com",
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data.VAPID_PUBLIC_KEY).toBe("pub-key-123");
+    expect(parsed.data.VAPID_PRIVATE_KEY).toBe("priv-key-456");
+    expect(parsed.data.VAPID_SUBJECT).toBe("mailto:alerts@example.com");
+  });
 });

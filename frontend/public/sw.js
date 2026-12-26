@@ -8,8 +8,8 @@
  *   with strict field allowlists and exact last-updated timestamps.
  */
 
-const SHELL_CACHE = "krikbuzz-shell-v2";
-const ASSET_CACHE = "krikbuzz-assets-v2";
+const SHELL_CACHE = "krikbuzz-shell-v3";
+const ASSET_CACHE = "krikbuzz-assets-v3";
 const VALID_CACHES = new Set([SHELL_CACHE, ASSET_CACHE]);
 
 const PRECACHE_URLS = [
@@ -19,6 +19,7 @@ const PRECACHE_URLS = [
   "/icons/favicon.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
   "/icons/apple-touch-icon.png",
 ];
 
@@ -190,6 +191,7 @@ self.addEventListener("push", (event) => {
     badge: payload.badge || "/icons/icon-192.png",
     tag: typeof payload.tag === "string" ? payload.tag : undefined,
     renotify: false,
+    vibrate: [150, 80, 150],
     data: payload.data && typeof payload.data === "object" ? payload.data : { url: "/demo" },
   };
 
@@ -218,9 +220,10 @@ self.addEventListener("notificationclick", (event) => {
         for (const client of windowClients) {
           if (client.url.startsWith(self.location.origin) && "focus" in client) {
             if ("navigate" in client && client.url !== targetUrl) {
-              return client.navigate(targetUrl).then((navClient) =>
-                (navClient || client).focus()
-              );
+              return client
+                .navigate(targetUrl)
+                .then((navClient) => (navClient || client).focus())
+                .catch(() => self.clients.openWindow(targetUrl));
             }
             return client.focus();
           }

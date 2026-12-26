@@ -100,7 +100,7 @@ export function HomePage() {
   return (
     <section
       aria-label="Featured cricket showcase"
-      className="relative w-full h-[calc(100dvh-4rem)] overflow-hidden bg-[#101B35] select-none"
+      className="relative w-full h-full overflow-hidden bg-[#101B35] select-none"
       onTouchStart={(e) => {
         touchStartX.current = e.touches[0]?.clientX ?? null;
       }}

@@ -2,6 +2,7 @@ import { Clock, WifiOff } from "lucide-react";
 import stadiumBg from "../../assets/images/match-wankhede.webp";
 import { useLanguage } from "../../context/LanguageContext.jsx";
 import { formatOfflineTimestamp } from "../../services/offlineScorecard.js";
+import { WicketAlertsPanel } from "../WicketAlertsPanel.jsx";
 
 function playerInitials(name = "") {
   const parts = String(name).trim().split(/\s+/).filter(Boolean);
@@ -160,6 +161,7 @@ export function ScoreboardHeader({
   connectionStatus = "connecting",
   isOffline = false,
   lastUpdatedAt = null,
+  matchId = "demo",
 }) {
   const { t, locale } = useLanguage();
   if (!scoreboard) return null;
@@ -213,7 +215,14 @@ export function ScoreboardHeader({
               {t("match.inningsLabel", { n: scoreboard.innings })}
             </span>
           </div>
-          <ConnectionPill status={connectionStatus} isOffline={isOffline} t={t} />
+          <div className="flex flex-wrap items-center gap-2">
+            <WicketAlertsPanel
+              variant="scoreboard"
+              matchId={matchId}
+              matchLabel={`${scoreboard.teamA} vs ${scoreboard.teamB}`}
+            />
+            <ConnectionPill status={connectionStatus} isOffline={isOffline} t={t} />
+          </div>
         </div>
 
         {isOffline && lastUpdatedAt && (

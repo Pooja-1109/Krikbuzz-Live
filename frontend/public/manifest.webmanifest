@@ -1,7 +1,8 @@
 {
-  "name": "Krikbuzz Live — Cricket Match Centre",
-  "short_name": "Krikbuzz Live",
-  "description": "Real-time cricket scores, ball-by-ball commentary, offline scorecard access, over predictions, fan chat, and grounded match insights.",
+  "id": "/",
+  "name": "Krikbuzz Live",
+  "short_name": "Krikbuzz",
+  "description": "Real-time cricket scores, ball-by-ball commentary, offline scorecard, wicket alerts, fan chat, and grounded match insights.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -9,6 +10,7 @@
   "background_color": "#101B35",
   "theme_color": "#101B35",
   "lang": "en",
+  "prefer_related_applications": false,
   "categories": ["sports", "news", "entertainment"],
   "icons": [
     {

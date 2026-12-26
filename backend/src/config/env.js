@@ -79,13 +79,24 @@ export const envSchema = z.object({
     .default("https://gnews.io/api/v4"),
   NEWS_CACHE_TTL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(1_800_000),
 
-  VAPID_PUBLIC_KEY: optionalNonEmpty,
-  VAPID_PRIVATE_KEY: optionalNonEmpty,
-  VAPID_SUBJECT: z
-    .string()
-    .trim()
-    .min(1)
-    .default("mailto:alerts@krikbuzz.live"),
+  VAPID_PUBLIC_KEY: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : typeof value === "string" ? value.trim() : value),
+    z.string().optional()
+  ),
+  VAPID_PRIVATE_KEY: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : typeof value === "string" ? value.trim() : value),
+    z.string().optional()
+  ),
+  VAPID_SUBJECT: z.preprocess(
+    (value) => {
+      if (typeof value !== "string" || value.trim() === "") return undefined;
+      const trimmed = value.trim();
+      if (/^(mailto:|https?:\/\/)/i.test(trimmed)) return trimmed;
+      if (trimmed.includes("@")) return `mailto:${trimmed}`;
+      return trimmed;
+    },
+    z.string().min(1).default("mailto:alerts@krikbuzz.live")
+  ),
 });
 
 const DEV_DEFAULT_ORIGINS = [

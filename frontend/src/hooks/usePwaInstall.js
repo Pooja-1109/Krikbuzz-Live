@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-function detectStandalone() {
+export function detectStandalone() {
   if (typeof window === "undefined") return false;
   const displayModeStandalone =
     typeof window.matchMedia === "function" &&
@@ -9,30 +9,75 @@ function detectStandalone() {
   return Boolean(displayModeStandalone || iosStandalone);
 }
 
-function detectIos() {
+export function detectIos() {
   if (typeof navigator === "undefined") return false;
   const ua = navigator.userAgent || "";
-  return /iphone|ipad|ipod/i.test(ua);
+  const isTouchMac =
+    navigator.platform === "MacIntel" && (navigator.maxTouchPoints ?? 0) > 1;
+  return /iphone|ipad|ipod/i.test(ua) || isTouchMac;
 }
 
+export function detectAndroid() {
+  if (typeof navigator === "undefined") return false;
+  return /android/i.test(navigator.userAgent || "");
+}
+
+// Single shared store so `beforeinstallprompt` is NEVER missed by late-mounting
+// buttons (such as the mobile navigation drawer) or duplicated across hooks.
+let sharedDeferredPrompt = null;
+let listenersBound = false;
+const subscribers = new Set();
+
+function notifySubscribers() {
+  for (const fn of subscribers) {
+    fn();
+  }
+}
+
+function handleGlobalBeforeInstall(event) {
+  // Never capture Android-style native prompts on iOS/iPadOS
+  if (detectIos()) return;
+  event.preventDefault();
+  sharedDeferredPrompt = event;
+  notifySubscribers();
+}
+
+function handleGlobalAppInstalled() {
+  sharedDeferredPrompt = null;
+  notifySubscribers();
+}
+
+export function initPwaInstallListener() {
+  if (typeof window === "undefined" || listenersBound) return;
+  listenersBound = true;
+  window.addEventListener("beforeinstallprompt", handleGlobalBeforeInstall);
+  window.addEventListener("appinstalled", handleGlobalAppInstalled);
+}
+
+export function __resetPwaInstallStoreForTests() {
+  sharedDeferredPrompt = null;
+  notifySubscribers();
+}
+
+// Bind immediately when imported on the client so early `beforeinstallprompt` events are captured
+initPwaInstallListener();
+
 export function usePwaInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [, forceUpdate] = useState(0);
   const [isInstalled, setIsInstalled] = useState(detectStandalone);
-  const [isIos] = useState(detectIos);
+  const isIos = detectIos();
+  const isAndroid = detectAndroid();
   const [installOutcome, setInstallOutcome] = useState(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
+    initPwaInstallListener();
 
-    function handleBeforeInstall(event) {
-      // Prevent browser mini-infobar so our UI Install App button controls timing
-      event.preventDefault();
-      setDeferredPrompt(event);
-    }
+    const trigger = () => forceUpdate((n) => n + 1);
+    subscribers.add(trigger);
 
-    function handleAppInstalled() {
+    function onAppInstalled() {
       setIsInstalled(true);
-      setDeferredPrompt(null);
       setInstallOutcome("accepted");
     }
 
@@ -43,45 +88,55 @@ export function usePwaInstall() {
 
     function handleDisplayModeChange(e) {
       if (e.matches) {
+        sharedDeferredPrompt = null;
         setIsInstalled(true);
-        setDeferredPrompt(null);
+        notifySubscribers();
       }
     }
 
-    window.addEventListener("beforeinstallprompt", handleBeforeInstall);
-    window.addEventListener("appinstalled", handleAppInstalled);
+    window.addEventListener("appinstalled", onAppInstalled);
     media?.addEventListener?.("change", handleDisplayModeChange);
 
     return () => {
-      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
-      window.removeEventListener("appinstalled", handleAppInstalled);
+      subscribers.delete(trigger);
+      window.removeEventListener("appinstalled", onAppInstalled);
       media?.removeEventListener?.("change", handleDisplayModeChange);
     };
   }, []);
 
   const promptInstall = useCallback(async () => {
     if (isInstalled) return "installed";
-    if (!deferredPrompt) return isIos ? "ios-guide" : "manual-guide";
+    // Never show Android-style native prompt on iPhone/iPad
+    if (isIos) return "ios-guide";
+
+    const promptEvent = sharedDeferredPrompt;
+    if (!promptEvent) {
+      return isAndroid ? "android-guide" : "desktop-guide";
+    }
 
     try {
-      await deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
       const outcome = choice?.outcome || "dismissed";
       setInstallOutcome(outcome);
+      sharedDeferredPrompt = null;
       if (outcome === "accepted") {
         setIsInstalled(true);
       }
-      setDeferredPrompt(null);
+      notifySubscribers();
       return outcome;
     } catch {
-      return "manual-guide";
+      sharedDeferredPrompt = null;
+      notifySubscribers();
+      return isAndroid ? "android-guide" : "desktop-guide";
     }
-  }, [deferredPrompt, isInstalled, isIos]);
+  }, [isInstalled, isIos, isAndroid]);
 
   return {
-    canPromptInstall: Boolean(deferredPrompt) && !isInstalled,
+    canPromptInstall: Boolean(sharedDeferredPrompt) && !isInstalled && !isIos,
     isInstalled,
     isIos,
+    isAndroid,
     installOutcome,
     promptInstall,
   };

@@ -102,7 +102,7 @@ export function Navbar() {
     }`;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/14 bg-gradient-to-r from-[#101B35]/80 via-[#172747]/78 to-[#203B68]/78 backdrop-blur-xl shadow-[0_10px_34px_rgba(10,18,40,0.42)]">
+    <header className="sticky top-0 z-40 border-b border-white/14 bg-gradient-to-r from-[#101B35]/80 via-[#172747]/78 to-[#203B68]/78 pt-[env(safe-area-inset-top)] backdrop-blur-xl shadow-[0_10px_34px_rgba(10,18,40,0.42)]">
       <div className="h-[2px] w-full bg-gradient-to-r from-[#B7F34A] via-[#35D5E8] to-[#7655D9]" aria-hidden="true" />
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 lg:gap-3 px-4 sm:px-6 lg:px-8">
         <Link
@@ -207,6 +207,7 @@ export function Navbar() {
 
         {/* Mobile Actions */}
         <div className="flex items-center gap-1.5 md:hidden">
+          <InstallAppButton variant="icon" />
           <button
             type="button"
             onClick={() => {
