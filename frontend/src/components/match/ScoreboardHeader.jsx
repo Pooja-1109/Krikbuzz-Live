@@ -1,5 +1,7 @@
+import { Clock, WifiOff } from "lucide-react";
 import stadiumBg from "../../assets/images/match-wankhede.webp";
 import { useLanguage } from "../../context/LanguageContext.jsx";
+import { formatOfflineTimestamp } from "../../services/offlineScorecard.js";
 
 function playerInitials(name = "") {
   const parts = String(name).trim().split(/\s+/).filter(Boolean);
@@ -104,7 +106,18 @@ function getBallClass(label) {
   return "bg-white/12 text-white ring-1 ring-white/15";
 }
 
-function ConnectionPill({ status, t }) {
+function ConnectionPill({ status, isOffline = false, t }) {
+  if (isOffline) {
+    return (
+      <span
+        role="status"
+        className="inline-flex items-center gap-1.5 rounded-full bg-amber/20 border border-amber/60 px-3 py-1 font-mono text-[11px] font-bold text-amber uppercase"
+      >
+        <WifiOff className="h-3 w-3" aria-hidden="true" />
+        Offline
+      </span>
+    );
+  }
   if (status === "connected") {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-[#101B35]/80 border border-[#B7F34A]/50 px-3 py-1 font-mono text-[11px] font-bold text-[#B7F34A]">
@@ -142,8 +155,13 @@ function ConnectionPill({ status, t }) {
   );
 }
 
-export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }) {
-  const { t } = useLanguage();
+export function ScoreboardHeader({
+  scoreboard,
+  connectionStatus = "connecting",
+  isOffline = false,
+  lastUpdatedAt = null,
+}) {
+  const { t, locale } = useLanguage();
   if (!scoreboard) return null;
 
   const activeBatters = Object.values(scoreboard.batters || {}).filter(
@@ -177,9 +195,16 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
         {/* Top Broadcast Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F2B544] px-3 py-0.5 font-mono text-[10px] font-extrabold text-[#101B35] uppercase tracking-wider">
-              Demo Live · Simulated
-            </span>
+            {isOffline ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber px-3 py-0.5 font-mono text-[10px] font-extrabold text-[#101B35] uppercase tracking-wider">
+                <WifiOff className="h-3 w-3" aria-hidden="true" />
+                Offline · Saved Scorecard
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F2B544] px-3 py-0.5 font-mono text-[10px] font-extrabold text-[#101B35] uppercase tracking-wider">
+                Demo Live · Simulated
+              </span>
+            )}
             <span className="rounded-full bg-[#35D5E8]/15 border border-[#35D5E8]/40 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#35D5E8] uppercase">
               T20 · {oversLimit} Overs
             </span>
@@ -188,8 +213,15 @@ export function ScoreboardHeader({ scoreboard, connectionStatus = "connecting" }
               {t("match.inningsLabel", { n: scoreboard.innings })}
             </span>
           </div>
-          <ConnectionPill status={connectionStatus} t={t} />
+          <ConnectionPill status={connectionStatus} isOffline={isOffline} t={t} />
         </div>
+
+        {isOffline && lastUpdatedAt && (
+          <p className="inline-flex w-fit items-center gap-1.5 rounded-full border border-amber/35 bg-amber/10 px-3 py-1 font-mono text-[11px] text-[#f4d89e]">
+            <Clock className="h-3 w-3 text-amber shrink-0" />
+            Last updated: {formatOfflineTimestamp(lastUpdatedAt, locale)}
+          </p>
+        )}
 
         {/* Main Team vs Team Score Row */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">

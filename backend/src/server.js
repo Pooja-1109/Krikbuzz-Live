@@ -8,6 +8,7 @@ import { createEventBus } from "./events/bus.js";
 import { createRedisEventBus } from "./events/redisBus.js";
 import { createMemoryRepos, createPrismaRepos } from "./repositories/index.js";
 import { createPredictionService } from "./services/predictionService.js";
+import { createPushService } from "./services/pushService.js";
 import { createChatService } from "./services/chatService.js";
 import { createCommentaryService } from "./services/commentaryService.js";
 import { createSummaryService } from "./services/summaryService.js";
@@ -120,6 +121,13 @@ const summaryService = createSummaryService({
   bus,
   aiEnabled: env.SIM_AI_COMMENTARY,
 });
+const pushService = createPushService({
+  repos,
+  bus,
+  vapidPublicKey: env.VAPID_PUBLIC_KEY,
+  vapidPrivateKey: env.VAPID_PRIVATE_KEY,
+  vapidSubject: env.VAPID_SUBJECT,
+});
 const cricketService = createCricketDataService({
   provider: env.CRICKET_DATA_PROVIDER,
   apiKey: env.CRICKET_API_KEY,
@@ -133,6 +141,7 @@ const cricketService = createCricketDataService({
 const detachPredictions = predictionService.attachToBus();
 const detachCommentary = commentaryService.attachToBus();
 const detachSummaries = summaryService.attachToBus();
+const detachPush = pushService.attachToBus();
 
 const app = createApp({
   repos,
@@ -142,6 +151,7 @@ const app = createApp({
   predictionService,
   chatService,
   summaryService,
+  pushService,
   cricketService,
   authConfig: { jwtSecret },
 });
@@ -181,8 +191,9 @@ async function bootSimulatorWithRetry() {
     await predictionService.sweepUnscoredOvers("demo");
     await simulator.start();
     simBootAttempt = 0;
+    const status = simulator.getStatus();
     console.log(
-      `Demo match simulator running (matchId=demo, overs=${env.DEMO_OVERS}, interval=${env.SIM_INTERVAL_MS}ms)`
+      `Demo match simulator running (matchId=demo, overs=${status.oversLimit}, interval=${env.SIM_INTERVAL_MS}ms)`
     );
   } catch (err) {
     if (shuttingDown) return;
@@ -224,6 +235,11 @@ server.listen(env.PORT, () => {
   console.log(`Health endpoint: http://localhost:${env.PORT}/api/health`);
   console.log(`WebSocket endpoint: ws://localhost:${env.PORT}/ws?matchId=demo`);
   console.log(`Allowed CORS origins: ${env.allowedOrigins.join(", ")}`);
+  console.log(
+    pushService.isConfigured()
+      ? "Web Push notifications enabled (VAPID keys loaded)."
+      : "Web Push notifications disabled — set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY to enable wicket alerts."
+  );
   // Start simulator asynchronously so a transient DB outage never crashes the server
   if (env.SIMULATOR_ENABLED) {
     void bootSimulatorWithRetry();
@@ -238,6 +254,7 @@ async function shutdown(signal) {
   console.log(`\nReceived ${signal}. Shutting down gracefully...`);
   cricketService.stopPolling();
   simulator.stop();
+  detachPush();
   detachSummaries();
   detachCommentary();
   detachPredictions();

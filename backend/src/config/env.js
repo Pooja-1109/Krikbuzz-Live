@@ -78,6 +78,14 @@ export const envSchema = z.object({
     .min(1)
     .default("https://gnews.io/api/v4"),
   NEWS_CACHE_TTL_MS: z.coerce.number().int().min(60_000).max(86_400_000).default(1_800_000),
+
+  VAPID_PUBLIC_KEY: optionalNonEmpty,
+  VAPID_PRIVATE_KEY: optionalNonEmpty,
+  VAPID_SUBJECT: z
+    .string()
+    .trim()
+    .min(1)
+    .default("mailto:alerts@krikbuzz.live"),
 });
 
 const DEV_DEFAULT_ORIGINS = [

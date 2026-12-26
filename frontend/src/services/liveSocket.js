@@ -142,5 +142,19 @@ export function createLiveSocket({
     getStatus() {
       return status;
     },
+
+    reconnectNow() {
+      if (closedByUser || !WebSocketImpl) return;
+      clearReconnectTimer();
+      const current = ws;
+      if (current && current.readyState === WebSocketImpl.OPEN) {
+        return;
+      }
+      if (current && current.readyState === WebSocketImpl.CONNECTING) {
+        return;
+      }
+      attempt = 0;
+      openSocket();
+    },
   };
 }

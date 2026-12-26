@@ -2,6 +2,7 @@ import { ArrowRight, RefreshCw, Trophy } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CompletedMatchCard } from "../components/CompletedMatchCard.jsx";
+import { OfflineScorecardNotice } from "../components/OfflineScorecardNotice.jsx";
 import { parseTournament } from "../components/UpcomingMatchCard.jsx";
 import { useRealCricketData } from "../hooks/useRealCricketData.js";
 
@@ -61,6 +62,14 @@ export function ResultsPage() {
             </button>
           </div>
         </header>
+
+        {data.offlineSnapshot && (
+          <OfflineScorecardNotice
+            savedAt={data.lastUpdated}
+            label="Saved Match Results"
+            onRetry={refresh}
+          />
+        )}
 
         {completed.length > 0 && (formats.length > 1 || tournaments.length > 1) && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">

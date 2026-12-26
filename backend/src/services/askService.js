@@ -83,6 +83,9 @@ export function routeIntent(question, factSheet = null) {
   if (/\bpartnerships?\b/i.test(text)) {
     return { intent: "partnerships", playerName: null };
   }
+  if (/\b(last|latest|most\s+recent)\s+wicket|who\s+took\s+the\s+last\s+wicket\b/i.test(text)) {
+    return { intent: "last_wicket", playerName: null };
+  }
   if (/\bfall\s+of\s+wickets?|fow|dismissals?|who\s+got\s+out\b/i.test(text)) {
     return { intent: "fall_of_wickets", playerName: null };
   }
@@ -91,6 +94,12 @@ export function routeIntent(question, factSheet = null) {
   }
   if (/\blast\s+(three|3)\s+overs?|per\s+over|recent\s+overs?|over\s+by\s+over\b/i.test(text)) {
     return { intent: "per_over", playerName: null };
+  }
+  if (/\bhow\s+many\s+wickets|\bwickets?\s+(?:have\s+)?fallen|\btotal\s+wickets\b/i.test(text)) {
+    return { intent: "wickets", playerName: null };
+  }
+  if (/\bhow\s+many\s+overs|\bovers?\s+(?:have\s+been\s+|are\s+)?(?:bowled|played|completed)\b/i.test(text)) {
+    return { intent: "overs", playerName: null };
   }
   if (/\bmatch\s+status|which\s+innings|result|winner|innings\b/i.test(text)) {
     return { intent: "status", playerName: null };
@@ -136,6 +145,12 @@ export function templateAnswer(intent, factSheet, playerName = null) {
     case "score":
       return `${factSheet.battingTeam} are ${factSheet.scoreDisplay} in ${factSheet.overs} overs (run rate ${factSheet.runRate}).`;
 
+    case "wickets":
+      return `${factSheet.wickets} wicket${factSheet.wickets === 1 ? " has" : "s have"} fallen in Innings ${factSheet.innings} (${factSheet.battingTeam} ${factSheet.scoreDisplay} in ${factSheet.overs} overs).`;
+
+    case "overs":
+      return `${factSheet.overs} overs have been bowled in Innings ${factSheet.innings} (${factSheet.battingTeam} ${factSheet.scoreDisplay}).`;
+
     case "run_rate":
       return `The current run rate is ${factSheet.runRate} from ${factSheet.overs} overs.`;
 
@@ -173,6 +188,18 @@ export function templateAnswer(intent, factSheet, playerName = null) {
 
     case "partnerships":
       return `The current partnership is ${factSheet.partnership.runs} runs off ${factSheet.partnership.balls} balls.`;
+
+    case "last_wicket": {
+      if (!factSheet.fallOfWickets?.length) {
+        return "No wickets have fallen yet in this innings.";
+      }
+      const last = factSheet.fallOfWickets[factSheet.fallOfWickets.length - 1];
+      const rawDismissal = last.dismissal ? String(last.dismissal).toLowerCase() : "out";
+      const dismissal = rawDismissal === "runout" ? "run out" : rawDismissal.replace(/_/g, " ");
+      const bowlerText =
+        last.bowler && rawDismissal !== "runout" ? `, bowled by ${last.bowler}` : "";
+      return `The last wicket was ${last.playerOut} (${dismissal})${bowlerText} at ${last.score} (${last.over} ov).`;
+    }
 
     case "fall_of_wickets":
       if (!factSheet.fallOfWickets?.length) {
@@ -304,13 +331,50 @@ export function createAskService({
     const deliveries = await repos.deliveries.listByCycle(matchId, match.cycle ?? 1);
     const factSheet = buildFactSheet(match, deliveries);
     const { intent, playerName } = routeIntent(question, factSheet);
+    const meta = {
+      matchId,
+      cycle: factSheet.cycle,
+      innings: factSheet.innings,
+      overs: factSheet.overs,
+      score: factSheet.scoreDisplay,
+      lastSeq: Math.max(match.lastSeq ?? 0, factSheet.lastSeq ?? 0),
+      asOf: new Date().toISOString(),
+    };
 
     if (intent === "UNSUPPORTED") {
-      return { answer: REFUSAL_ANSWER };
+      return { answer: REFUSAL_ANSWER, source: "unavailable", meta };
     }
 
     const fallback = templateAnswer(intent, factSheet, playerName);
     const safeFallback = isGrounded(fallback, factSheet) ? fallback : REFUSAL_ANSWER;
+
+    // For factual match queries, always return verified deterministic facts directly
+    // from the latest persisted deliveries so the LLM can never guess or return stale scores.
+    const DETERMINISTIC_INTENTS = new Set([
+      "score",
+      "wickets",
+      "overs",
+      "run_rate",
+      "required_run_rate",
+      "target",
+      "current_batters",
+      "current_bowler",
+      "top_scorer",
+      "top_wicket_taker",
+      "boundaries",
+      "extras",
+      "partnerships",
+      "last_wicket",
+      "fall_of_wickets",
+      "previous_over",
+      "per_over",
+      "status",
+      "player",
+    ]);
+
+    if (DETERMINISTIC_INTENTS.has(intent)) {
+      return { answer: safeFallback, source: "calculated", meta };
+    }
 
     if (llm && typeof llm.complete === "function") {
       try {
@@ -323,14 +387,14 @@ export function createAskService({
 
         const verdict = parseAskJson(result?.text);
         if (verdict?.answerable && verdict.answer && isGrounded(verdict.answer, factSheet)) {
-          return { answer: verdict.answer };
+          return { answer: verdict.answer, source: "gemini", meta };
         }
       } catch {
         // Provider unavailable, timed out, or malformed response -> deterministic template
       }
     }
 
-    return { answer: safeFallback };
+    return { answer: safeFallback, source: "calculated", meta };
   }
 
   return { ask, askRealMatch };
@@ -494,6 +558,20 @@ export function createAskService({
             answer: "The active batting team and current batters are not provided by the current match summary API.",
             source: "unavailable",
           };
+        case "overs":
+          if (!match.scores?.length) {
+            return {
+              answer: "No innings overs data is available yet for this match.",
+              source: "unavailable",
+            };
+          }
+          return {
+            answer:
+              match.scores
+                .map((s, idx) => `${s.inning || `Innings ${idx + 1}`}: ${s.overs ?? "—"} overs`)
+                .join("; ") + ".",
+            source: "calculated",
+          };
         case "wickets":
           if (!match.scores?.length) {
             return {
@@ -551,6 +629,7 @@ export function createAskService({
         case "boundaries":
         case "extras":
         case "partnerships":
+        case "last_wicket":
         case "fall_of_wickets":
         case "previous_over":
         case "per_over":
@@ -577,15 +656,11 @@ export function createAskService({
 
     const fallback = buildRealFallback();
 
-    // Only call Gemini when genuine match facts support answering this question
+    // Use Gemini only for open-ended interpretive factors; keep simple factual stats
+    // (score, wickets, run rate, target, status) strictly deterministic from live data.
     const canUseGemini =
-      effectiveIntent === "status" ||
-      (effectiveIntent === "score" && Boolean(scoreSummary)) ||
-      (effectiveIntent === "wickets" && Boolean(scoreSummary)) ||
-      (effectiveIntent === "factors" && Boolean(scoreSummary || prediction.factors?.length)) ||
-      (effectiveIntent === "required_run_rate" && calcs.requiredRunRate !== null) ||
-      (effectiveIntent === "run_rate" && calcs.currentRunRate !== null) ||
-      (effectiveIntent === "target" && calcs.target !== null);
+      effectiveIntent === "factors" &&
+      Boolean(scoreSummary || prediction.factors?.length);
 
     if (canUseGemini && llm && llm.name !== "none" && typeof llm.complete === "function") {
       try {

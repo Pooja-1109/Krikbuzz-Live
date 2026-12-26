@@ -114,7 +114,7 @@ describe("POST /api/matches/:id/ask contract tests", () => {
     expect(isGrounded(scoreRes.body.answer, factSheet)).toBe(true);
   });
 
-  it("uses a valid grounded LLM answer when available", async () => {
+  it("answers factual score questions deterministically from stored facts without relying on free-form LLM", async () => {
     const llm = createStubLlm(async () => ({
       text: JSON.stringify({
         answerable: true,
@@ -128,9 +128,9 @@ describe("POST /api/matches/:id/ask contract tests", () => {
       .send({ question: "What is the current score?" });
 
     expect(res.status).toBe(200);
-    expect(res.body.answer).toBe(
-      "India are 11/1 after 0.4 overs, led by S. Yadav with 10 runs."
-    );
+    expect(res.body.source).toBe("calculated");
+    expect(res.body.answer).toBe("India are 11/1 in 0.4 overs (run rate 16.50).");
+    expect(res.body.meta?.lastSeq).toBe(4);
   });
 
   it("refuses career stats, weather, and prompt-injection attempts without calling LLM", async () => {

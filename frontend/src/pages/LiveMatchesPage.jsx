@@ -1,6 +1,7 @@
 import { ArrowRight, CalendarDays, Radio, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { LiveScoreCard } from "../components/LiveScoreCard.jsx";
+import { OfflineScorecardNotice } from "../components/OfflineScorecardNotice.jsx";
 import { useLanguage } from "../context/LanguageContext.jsx";
 import { useRealCricketData } from "../hooks/useRealCricketData.js";
 
@@ -56,11 +57,18 @@ export function LiveMatchesPage() {
           </div>
         </header>
 
-        {data.stale && liveMatches.length === 0 && (
+        {data.offlineSnapshot ? (
+          <OfflineScorecardNotice
+            savedAt={data.lastUpdated}
+            locale={locale}
+            label="Saved Match Schedule"
+            onRetry={refresh}
+          />
+        ) : data.stale && liveMatches.length === 0 ? (
           <div className="rounded-xl border border-amber/30 bg-amber/10 px-4 py-3 text-xs text-amber">
             Showing cached provider state{lastUpdatedLabel ? ` from ${lastUpdatedLabel}` : ""}. Cached scores are never marked as LIVE while live refreshes pause.
           </div>
-        )}
+        ) : null}
 
         {loading && data.matches.length === 0 ? (
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">

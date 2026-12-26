@@ -12,6 +12,7 @@ import { createCricketDataService } from "./services/cricketData/service.js";
 import { createLlmProvider } from "./services/llm/provider.js";
 import { createNewsService } from "./services/news/service.js";
 import { createPredictionService } from "./services/predictionService.js";
+import { createPushService } from "./services/pushService.js";
 import { createRealMatchAiService } from "./services/realMatchAiService.js";
 import { createSummaryService } from "./services/summaryService.js";
 import { AppError } from "./utils/appError.js";
@@ -27,6 +28,7 @@ export function createApp({
   summaryService = null,
   cricketService = null,
   newsService = null,
+  pushService = null,
   realMatchAiService = null,
   authConfig = {},
 } = {}) {
@@ -85,6 +87,17 @@ export function createApp({
       baseUrl: env.NEWS_API_BASE_URL,
       cacheTtlMs: env.NEWS_CACHE_TTL_MS,
     });
+  app.locals.pushService =
+    pushService ??
+    (repos
+      ? createPushService({
+          repos,
+          bus,
+          vapidPublicKey: env.VAPID_PUBLIC_KEY,
+          vapidPrivateKey: env.VAPID_PRIVATE_KEY,
+          vapidSubject: env.VAPID_SUBJECT,
+        })
+      : null);
   app.locals.realMatchAiService =
     realMatchAiService ?? createRealMatchAiService({ llm: resolvedLlm });
 

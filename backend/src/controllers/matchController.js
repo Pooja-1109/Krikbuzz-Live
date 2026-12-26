@@ -18,10 +18,16 @@ async function loadMatchAndScoreboard(req, matchId) {
     throw new AppError(404, "MATCH_NOT_FOUND", `Match '${matchId}' was not found`);
   }
 
-  // Use simulator snapshot when available for the active match, else fold stored deliveries
+  // Prefer the simulator snapshot only when it is strictly up-to-date with the database.
+  // If another instance or committed recovery advanced the DB, fold persisted deliveries.
   let scoreboard = null;
   if (simulator && simulator.matchId === matchId) {
-    scoreboard = simulator.getSnapshot();
+    const simSnap = simulator.getSnapshot();
+    const dbLastSeq = match.lastSeq ?? 0;
+    const dbCycle = match.cycle ?? 1;
+    if (simSnap && simSnap.cycle === dbCycle && simSnap.lastSeq >= dbLastSeq) {
+      scoreboard = simSnap;
+    }
   }
 
   if (!scoreboard) {

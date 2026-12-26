@@ -16,6 +16,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { useLanguage } from "../context/LanguageContext.jsx";
 import { fetchRealCricketMatches } from "../services/api.js";
 import { BrandMark } from "./BrandMark.jsx";
+import { InstallAppButton } from "./InstallAppButton.jsx";
 
 export function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -146,6 +147,8 @@ export function Navbar() {
 
         {/* Right Controls */}
         <div className="hidden md:flex items-center gap-1.5 lg:gap-2 shrink-0">
+          <InstallAppButton variant="navbar" />
+
           <button
             type="button"
             onClick={() => setSearchOpen((prev) => !prev)}
@@ -321,6 +324,13 @@ export function Navbar() {
               </Link>
             );
           })}
+
+          <div className="pt-2">
+            <InstallAppButton
+              variant="mobile"
+              onAfterClick={() => setMenuOpen(false)}
+            />
+          </div>
 
           <div className="mt-2 pt-3 border-t border-white/10 flex items-center justify-between gap-2 px-2">
             {user ? (

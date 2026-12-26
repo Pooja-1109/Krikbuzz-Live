@@ -266,11 +266,11 @@ export const TRANSLATIONS = {
         "What factors could influence the result?",
       ],
       demoSuggestions: [
+        "Who is batting right now?",
+        "How many runs are needed?",
+        "What is the current run rate?",
+        "Who took the last wicket?",
         "Who is the top scorer?",
-        "What is the current score?",
-        "What is the run rate?",
-        "Who is bowling?",
-        "How many runs are required?",
       ],
     },
     // Commentary, Scorecard, Predictions, Leaderboard, Chat

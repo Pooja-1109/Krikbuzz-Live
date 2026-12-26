@@ -1,10 +1,15 @@
-import { Users } from "lucide-react";
+import { Clock, Users, WifiOff } from "lucide-react";
 import { useLanguage } from "../../context/LanguageContext.jsx";
+import { formatOfflineTimestamp } from "../../services/offlineScorecard.js";
 import { EmptyView } from "../StateViews.jsx";
 import { PlayerAvatar } from "./ScoreboardHeader.jsx";
 
-export function ScorecardPanel({ scoreboard }) {
-  const { t } = useLanguage();
+export function ScorecardPanel({
+  scoreboard,
+  isOffline = false,
+  lastUpdatedAt = null,
+}) {
+  const { t, locale } = useLanguage();
 
   if (!scoreboard) {
     return (
@@ -24,6 +29,27 @@ export function ScorecardPanel({ scoreboard }) {
 
   return (
     <div className="space-y-5">
+      {isOffline && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber/35 bg-amber/10 px-4 py-2.5 text-xs text-[#f4d89e]"
+        >
+          <span className="inline-flex items-center gap-2 font-semibold">
+            <WifiOff className="h-3.5 w-3.5 text-amber shrink-0" />
+            <span className="rounded-full bg-amber px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#101B35] uppercase">
+              Offline
+            </span>
+            Showing saved scorecard (not live)
+          </span>
+          {lastUpdatedAt && (
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-amber">
+              <Clock className="h-3 w-3" />
+              {formatOfflineTimestamp(lastUpdatedAt, locale)}
+            </span>
+          )}
+        </div>
+      )}
+
       {scoreboard.partnership && (scoreboard.striker || scoreboard.nonStriker) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#35D5E8]/30 bg-gradient-to-r from-[#172747] to-[#203B68] px-5 py-3.5 text-sm">
           <div className="flex items-center gap-2">

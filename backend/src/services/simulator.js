@@ -149,7 +149,28 @@ export function createSimulator({
 
     // Compute next scoreboard state before persisting so invalid deliveries never hit the store
     const nextState = applyDelivery(state, deliveryInput);
-    const saved = await repos.deliveries.create(deliveryInput);
+    let saved;
+    try {
+      saved = await repos.deliveries.create(deliveryInput);
+    } catch (err) {
+      // Auto-recover if DB already committed this sequence (e.g., timeout after commit
+      // or a second simulator instance sharing the same database).
+      if (err?.code === "UNIQUE_VIOLATION" || err?.status === 409) {
+        console.warn(
+          `[simulator:${matchId}] sequence conflict on seq ${nextSeq} — resyncing state from database.`
+        );
+        await boot();
+        const synced = toScoreboardSnapshot(state);
+        publish({
+          type: "snapshot",
+          matchId,
+          lastSeq: synced.lastSeq,
+          scoreboard: synced,
+        });
+        return { skipped: true, reason: "RESYNCED", scoreboard: synced, simulator: getStatus() };
+      }
+      throw err;
+    }
 
     // Commit in-memory state only AFTER persistence succeeds
     state = nextState;
@@ -217,6 +238,9 @@ export function createSimulator({
 
   async function start() {
     await ensureBooted();
+    if (running && timer) {
+      return getStatus();
+    }
     running = true;
     await repos.matches.update(matchId, { status: "live" });
     state = { ...state, status: "live" };

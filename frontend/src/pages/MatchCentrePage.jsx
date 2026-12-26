@@ -8,8 +8,13 @@ import { LeaderboardPanel } from "../components/match/LeaderboardPanel.jsx";
 import { PredictionsPanel } from "../components/match/PredictionsPanel.jsx";
 import { ScoreboardHeader } from "../components/match/ScoreboardHeader.jsx";
 import { ScorecardPanel } from "../components/match/ScorecardPanel.jsx";
+import {
+  OfflineEmptyState,
+  OfflineScorecardNotice,
+} from "../components/OfflineScorecardNotice.jsx";
 import { SafeImage } from "../components/SafeImage.jsx";
 import { ErrorView, LoadingView } from "../components/StateViews.jsx";
+import { WicketAlertsPanel } from "../components/WicketAlertsPanel.jsx";
 import { useLanguage } from "../context/LanguageContext.jsx";
 import { useMatchFeed } from "../hooks/useMatchFeed.js";
 import { fetchMatches, fetchMatchSummaries } from "../services/api.js";
@@ -82,9 +87,17 @@ export function MatchCentrePage() {
     lastAnnouncement,
     loading,
     error,
+    isOffline,
+    isOfflineSnapshot,
+    savedSnapshotAt,
+    lastUpdatedAt,
+    isSyncing,
     retry,
     dispatch,
   } = useMatchFeed(activeMatchId);
+
+  const showingOffline = isOffline || isOfflineSnapshot;
+  const offlineTimestamp = savedSnapshotAt || lastUpdatedAt;
 
   const overSummary = useMemo(() => computeOverSummary(balls), [balls]);
 
@@ -175,6 +188,8 @@ export function MatchCentrePage() {
 
         {loading && !scoreboard ? (
           <LoadingView message={t("match.loadingLiveData")} />
+        ) : showingOffline && !scoreboard ? (
+          <OfflineEmptyState onRetry={retry} />
         ) : error && !scoreboard ? (
           <div className="space-y-4">
             <ErrorView message={error} onRetry={retry} />
@@ -192,10 +207,21 @@ export function MatchCentrePage() {
           </div>
         ) : (
           <>
+            {showingOffline && (
+              <OfflineScorecardNotice
+                savedAt={offlineTimestamp}
+                isSyncing={isSyncing}
+                onRetry={retry}
+                label="Saved Match Scorecard"
+              />
+            )}
+
             <div id="demo-scoreboard" className="scroll-mt-20">
               <ScoreboardHeader
                 scoreboard={scoreboard}
                 connectionStatus={connectionStatus}
+                isOffline={showingOffline}
+                lastUpdatedAt={offlineTimestamp}
               />
             </div>
 
@@ -279,7 +305,11 @@ export function MatchCentrePage() {
                   <CommentaryPanel balls={balls} />
                 )}
                 {activeTab === "scorecard" && (
-                  <ScorecardPanel scoreboard={scoreboard} />
+                  <ScorecardPanel
+                    scoreboard={scoreboard}
+                    isOffline={showingOffline}
+                    lastUpdatedAt={offlineTimestamp}
+                  />
                 )}
                 {activeTab === "predictions" && (
                   <PredictionsPanel
@@ -337,6 +367,11 @@ export function MatchCentrePage() {
                 <p className="rounded-xl border border-line bg-surface px-4 py-3 text-xs leading-relaxed text-ink-muted">
                   {t("match.demoDisclaimer")}
                 </p>
+
+                <WicketAlertsPanel
+                  matchId={activeMatchId}
+                  matchLabel={`${scoreboard?.teamA || "India"} vs ${scoreboard?.teamB || "Australia"}`}
+                />
 
                 {summaries.length > 0 && (
                   <div className="rounded-xl border border-cyan/30 bg-surface p-4 space-y-3">

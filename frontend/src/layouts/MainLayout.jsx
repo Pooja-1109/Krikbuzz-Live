@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router-dom";
 import { Footer } from "../components/Footer.jsx";
 import { MobileBottomNav } from "../components/MobileBottomNav.jsx";
 import { Navbar } from "../components/Navbar.jsx";
+import { OfflineBanner } from "../components/OfflineBanner.jsx";
 
 export function MainLayout() {
   const { pathname, hash } = useLocation();
@@ -26,6 +27,7 @@ export function MainLayout() {
       }`}
     >
       <Navbar />
+      <OfflineBanner isHome={isHome} />
       <main className={`flex-1 ${isHome ? "min-h-0 overflow-hidden" : ""}`}>
         <Outlet />
       </main>

@@ -17,8 +17,13 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AskMatchPanel } from "../components/match/AskMatchPanel.jsx";
+import {
+  OfflineEmptyState,
+  OfflineScorecardNotice,
+} from "../components/OfflineScorecardNotice.jsx";
 import { ErrorView, LoadingView } from "../components/StateViews.jsx";
 import { TeamCrest } from "../components/TeamCrest.jsx";
+import { WicketAlertsPanel } from "../components/WicketAlertsPanel.jsx";
 import {
   findVerifiedTeamLogo,
   parseMatchLabel,
@@ -35,6 +40,10 @@ import {
   fetchRealCricketSquad,
 } from "../services/api.js";
 import { createLiveSocket } from "../services/liveSocket.js";
+import {
+  loadRealMatchDetail,
+  saveRealMatchDetail,
+} from "../services/offlineScorecard.js";
 
 function parseGmtDate(dateTimeGMT) {
   if (!dateTimeGMT) return null;
@@ -70,7 +79,14 @@ function formatClockTime(isoString, locale) {
   })} IST`;
 }
 
-function statusPillMeta(cls, isStale) {
+function statusPillMeta(cls, isStale, isOfflineSnapshot = false) {
+  if (isOfflineSnapshot) {
+    return {
+      cls: "bg-amber text-[#101B35] font-extrabold",
+      dot: null,
+      labelOverride: "OFFLINE",
+    };
+  }
   if (cls === "LIVE" && !isStale) {
     return {
       cls: "bg-lime text-canvas font-extrabold shadow-[0_0_18px_rgba(182,240,66,0.4)]",
@@ -211,6 +227,8 @@ export function RealMatchCentrePage() {
   const [analysis, setAnalysis] = useState(null);
   const [squadPlayersWithPhotos, setSquadPlayersWithPhotos] = useState([]);
   const [aiLoading, setAiLoading] = useState(false);
+  const [isOfflineSnapshot, setIsOfflineSnapshot] = useState(false);
+  const [savedSnapshotAt, setSavedSnapshotAt] = useState(null);
 
   const loadAi = useCallback(
     async (signal) => {
@@ -235,19 +253,58 @@ export function RealMatchCentrePage() {
       if (refresh) setRefreshing(true);
       else setLoading(true);
       setError("");
+
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        const saved = loadRealMatchDetail(matchId);
+        if (saved?.match) {
+          setMatch(saved.match);
+          setLastUpdated(saved.lastUpdated || saved.savedAt);
+          setSavedSnapshotAt(saved.savedAt || saved.lastUpdated);
+          setIsOfflineSnapshot(true);
+        } else {
+          setIsOfflineSnapshot(true);
+          setError("No saved scorecard available offline for this match.");
+        }
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+
       try {
         const res = await fetchRealCricketMatch(matchId, signal, { refresh });
-        setMatch(res.match || null);
-        setLastUpdated(res.lastUpdated || null);
+        const nextMatch = res.match || null;
+        const fetchedAt = res.lastUpdated || new Date().toISOString();
+        setMatch(nextMatch);
+        setLastUpdated(fetchedAt);
+        setIsOfflineSnapshot(false);
+        setSavedSnapshotAt(fetchedAt);
+        if (nextMatch) {
+          saveRealMatchDetail(matchId, {
+            match: nextMatch,
+            lastUpdated: fetchedAt,
+          });
+        }
       } catch (err) {
         if (err.name === "AbortError") return;
-        setError(
-          err.code === "CRICKET_API_QUOTA" || err.status === 429
-            ? "Match updates are temporarily paused due to provider limits. Please try again in a few minutes."
-            : err.status === 404
-              ? "This match could not be found."
-              : "Official match data is temporarily unavailable. Please try again shortly."
-        );
+        const saved =
+          err.code !== "CRICKET_API_QUOTA" && err.status !== 404
+            ? loadRealMatchDetail(matchId)
+            : null;
+        if (saved?.match) {
+          setMatch(saved.match);
+          setLastUpdated(saved.lastUpdated || saved.savedAt);
+          setSavedSnapshotAt(saved.savedAt || saved.lastUpdated);
+          setIsOfflineSnapshot(true);
+        } else {
+          setIsOfflineSnapshot(false);
+          setError(
+            err.code === "CRICKET_API_QUOTA" || err.status === 429
+              ? "Match updates are temporarily paused due to provider limits. Please try again in a few minutes."
+              : err.status === 404
+                ? "This match could not be found."
+                : "Official match data is temporarily unavailable. Please try again shortly."
+          );
+        }
       } finally {
         if (!signal?.aborted) {
           setLoading(false);
@@ -287,21 +344,45 @@ export function RealMatchCentrePage() {
         ) {
           const found = event.matches.find((m) => m.id === matchId);
           if (found) {
-            setMatch((prev) => ({
-              ...found,
-              tossWinner: found.tossWinner || prev?.tossWinner || null,
-              tossChoice: found.tossChoice || prev?.tossChoice || null,
-              freshness: found.freshness || prev?.freshness || null,
-            }));
+            setMatch((prev) => {
+              const merged = {
+                ...found,
+                tossWinner: found.tossWinner || prev?.tossWinner || null,
+                tossChoice: found.tossChoice || prev?.tossChoice || null,
+                freshness: found.freshness || prev?.freshness || null,
+                scorecard: found.scorecard || prev?.scorecard || null,
+              };
+              saveRealMatchDetail(matchId, {
+                match: merged,
+                lastUpdated: event.lastUpdated || new Date().toISOString(),
+              });
+              return merged;
+            });
+            setIsOfflineSnapshot(false);
             if (event.lastUpdated) setLastUpdated(event.lastUpdated);
           }
         }
       },
     });
-    socket.connect();
+    if (typeof navigator === "undefined" || navigator.onLine !== false) {
+      socket.connect();
+    }
+
+    function handleOnline() {
+      load(undefined, { refresh: true });
+      socket.reconnectNow?.();
+    }
+    function handleOffline() {
+      setIsOfflineSnapshot(true);
+    }
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
 
     return () => {
       controller.abort();
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
       socket.close();
     };
   }, [matchId, load]);
@@ -336,8 +417,8 @@ export function RealMatchCentrePage() {
   const tournament = parseTournament(match?.name || "");
   const matchLabel = parseMatchLabel(match?.name || "");
   const freshness = match?.freshness || null;
-  const isStale = Boolean(freshness?.isDataStale);
-  const pill = statusPillMeta(match?.classification, isStale);
+  const isStale = Boolean(freshness?.isDataStale) || isOfflineSnapshot;
+  const pill = statusPillMeta(match?.classification, isStale, isOfflineSnapshot);
 
   const scores = Array.isArray(match?.scores) ? match.scores : [];
   const team1 = match?.teams?.[0] || "Team 1";
@@ -411,10 +492,25 @@ export function RealMatchCentrePage() {
 
         {loading && !match ? (
           <LoadingView message={t("match.loadingMatchDetails")} />
+        ) : isOfflineSnapshot && !match ? (
+          <OfflineEmptyState onRetry={() => load(undefined, { refresh: true })} />
         ) : error && !match ? (
           <ErrorView message={error} onRetry={() => load()} />
         ) : match ? (
           <>
+            {isOfflineSnapshot && (
+              <OfflineScorecardNotice
+                savedAt={savedSnapshotAt || lastUpdated}
+                isSyncing={refreshing}
+                locale={locale}
+                label="Saved Official Scorecard"
+                onRetry={() => {
+                  load(undefined, { refresh: true });
+                  loadAi();
+                }}
+              />
+            )}
+
             {/* 1. MAIN BROADCAST VS SCOREBOARD (Hero Section) */}
             <section
               id="scoreboard"
@@ -459,7 +555,7 @@ export function RealMatchCentrePage() {
                     className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 font-mono text-[11px] tracking-wider uppercase ${pill.cls}`}
                   >
                     {pill.dot && <span className={`h-2 w-2 rounded-full ${pill.dot}`} />}
-                    {t(pill.labelKey)}
+                    {pill.labelOverride || t(pill.labelKey)}
                   </span>
                 </div>
 
@@ -949,6 +1045,11 @@ export function RealMatchCentrePage() {
             </section>
 
             {/* 5. ADDITIONAL MATCH INFORMATION (Compact facts only) */}
+            <WicketAlertsPanel
+              matchId={match.id}
+              matchLabel={match.name || `${team1} vs ${team2}`}
+            />
+
             <section
               id="match-info"
               className="rounded-2xl border border-white/10 bg-surface p-5 sm:p-6 space-y-4"
@@ -1027,6 +1128,11 @@ export function RealMatchCentrePage() {
                   <h2 className="font-broadcast text-2xl font-extrabold text-white uppercase">
                     Official Scorecard
                   </h2>
+                  {isOfflineSnapshot && (
+                    <span className="inline-flex items-center rounded-full bg-amber px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#101B35] uppercase tracking-wider">
+                      Offline · Saved
+                    </span>
+                  )}
                 </div>
 
                 {match.scorecard.innings.map((inn) => (

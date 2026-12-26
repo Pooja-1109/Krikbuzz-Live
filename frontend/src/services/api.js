@@ -197,3 +197,21 @@ export function askRealMatchQuestion(matchId, question, lang = "en") {
 export function fetchCricketNews(signal) {
   return fetchJson("/api/news", { signal });
 }
+
+export function fetchPushPublicKey(signal) {
+  return fetchJson("/api/push/public-key", { signal });
+}
+
+export function subscribePush(payload) {
+  return fetchJson("/api/push/subscribe", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function unsubscribePush(endpoint) {
+  return fetchJson("/api/push/unsubscribe", {
+    method: "POST",
+    body: JSON.stringify({ endpoint }),
+  });
+}

@@ -4,8 +4,10 @@ export function createPrismaDeliveryRepo(prisma) {
   return {
     async create(data) {
       try {
-        return await prisma.$transaction(async (tx) => {
-          const delivery = await tx.delivery.create({
+        // Atomic batch transaction avoids interactive transaction timeouts
+        // during transient pooler latency spikes.
+        const [delivery] = await prisma.$transaction([
+          prisma.delivery.create({
             data: {
               matchId: data.matchId,
               seq: data.seq,
@@ -24,15 +26,13 @@ export function createPrismaDeliveryRepo(prisma) {
               playerOut: data.playerOut ?? null,
               commentary: data.commentary ?? null,
             },
-          });
-
-          await tx.match.update({
+          }),
+          prisma.match.update({
             where: { id: data.matchId },
             data: { lastSeq: data.seq },
-          });
-
-          return delivery;
-        }, { maxWait: 10000, timeout: 15000 });
+          }),
+        ]);
+        return delivery;
       } catch (err) {
         if (err?.code === "P2002") {
           throw new AppError(

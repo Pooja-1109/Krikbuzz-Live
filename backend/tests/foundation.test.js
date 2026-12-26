@@ -116,6 +116,7 @@ describe("Repository layer", () => {
       "deliveries",
       "matches",
       "predictions",
+      "pushSubscriptions",
       "summaries",
       "users",
     ]);
