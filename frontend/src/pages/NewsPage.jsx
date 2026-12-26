@@ -1,4 +1,4 @@
-import { Clock, Newspaper, RefreshCw } from "lucide-react";
+import { Newspaper, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { NewsCard } from "../components/NewsCard.jsx";
 import { EmptyView, ErrorView, LoadingView } from "../components/StateViews.jsx";
@@ -64,10 +64,6 @@ export function NewsPage() {
               <h1 className="font-broadcast text-3xl sm:text-5xl font-extrabold text-white uppercase leading-none">
                 {t("news.title")}
               </h1>
-              <p className="inline-flex items-center gap-1.5 text-xs text-ink-secondary">
-                <Clock className="h-3.5 w-3.5 text-amber shrink-0" />
-                {t("news.delayNotice")}
-              </p>
             </div>
 
             <div className="flex items-center gap-3 text-xs font-mono text-ink-muted">

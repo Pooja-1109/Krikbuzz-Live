@@ -57,9 +57,9 @@ export function WicketAlertsPanel({
   if (variant === "scoreboard") {
     const label =
       status === "enabled"
-        ? "Alerts Enabled"
+        ? "Alerts On"
         : status === "denied"
-          ? "Permission Denied"
+          ? "Blocked"
           : status === "ios-install-required"
             ? "Add to Home"
             : status === "unsupported"
@@ -67,21 +67,21 @@ export function WicketAlertsPanel({
               : status === "not-configured"
                 ? "Unavailable"
                 : busy
-                  ? "Enabling..."
+                  ? "Saving..."
                   : status === "checking"
-                    ? "Checking..."
-                    : "Enable Alerts";
+                    ? "Alert Wicket"
+                    : "Alert Wicket";
 
     const pillCls =
       status === "enabled"
-        ? "border-[#B7F34A]/60 bg-[#B7F34A]/18 text-[#B7F34A] hover:bg-[#B7F34A]/28"
+        ? "border-[#B7F34A] bg-[#B7F34A] text-[#101B35] shadow-[0_0_16px_rgba(183,243,74,0.35)] hover:bg-[#a6e635]"
         : status === "denied"
-          ? "border-coral/50 bg-coral/15 text-[#ffb097]"
+          ? "border-coral/55 bg-coral/15 text-[#ffb097]"
           : status === "ios-install-required"
             ? "border-cyan/45 bg-cyan/12 text-cyan"
             : status === "unsupported" || status === "not-configured"
               ? "border-white/15 bg-white/8 text-[#C3CEE0]"
-              : "border-[#35D5E8]/50 bg-[#101B35]/80 text-white hover:border-[#B7F34A] hover:text-[#B7F34A]";
+              : "border-[#FF7A45]/60 bg-[#101B35]/85 text-white hover:border-[#B7F34A] hover:text-[#B7F34A]";
 
     const canToggle = status === "enabled" || status === "disabled";
 
@@ -89,26 +89,26 @@ export function WicketAlertsPanel({
       <div
         id="wicket-alerts"
         className="flex flex-col items-start sm:items-end gap-1 max-w-full"
-        aria-label="Wicket Push Alerts"
+        aria-label="Wicket Alerts"
       >
         {canToggle ? (
           <button
             type="button"
             disabled={busy}
             onClick={status === "enabled" ? disable : enable}
-            aria-label={status === "enabled" ? "Turn off wicket alerts" : "Enable wicket alerts"}
+            aria-label={status === "enabled" ? "Turn off wicket alerts" : "Alert Wicket"}
             aria-pressed={status === "enabled"}
             title={
               status === "enabled"
-                ? "Click to turn off wicket alerts"
-                : "Get notified when a wicket falls"
+                ? "Wicket alerts are on — tap to turn off"
+                : "Get push alerts when a wicket falls"
             }
-            className={`inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-[11px] font-bold transition-all disabled:opacity-60 ${pillCls}`}
+            className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-extrabold tracking-wide transition-all disabled:opacity-60 ${pillCls}`}
           >
             {status === "enabled" ? (
               <BellRing className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             ) : (
-              <Bell className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <Bell className="h-3.5 w-3.5 shrink-0 text-[#FF7A45]" aria-hidden="true" />
             )}
             <span>{label}</span>
           </button>
@@ -117,14 +117,14 @@ export function WicketAlertsPanel({
             role="status"
             title={
               status === "denied"
-                ? "Allow notifications in your browser site settings, then refresh."
+                ? "Allow notifications in browser site settings."
                 : status === "ios-install-required"
                   ? "Add Krikbuzz Live to your Home Screen first to enable wicket notifications."
                   : status === "unsupported"
-                    ? "This browser does not support Web Push notifications."
-                    : "Wicket push alerts are temporarily unavailable."
+                    ? "Notifications are not supported in this browser."
+                    : "Wicket alerts are temporarily unavailable."
             }
-            className={`inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-[11px] font-semibold ${pillCls}`}
+            className={`inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-bold ${pillCls}`}
           >
             {status === "denied" || status === "unsupported" ? (
               <BellOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -137,20 +137,12 @@ export function WicketAlertsPanel({
           </span>
         )}
 
-        {(error || notice || status === "ios-install-required") && (
+        {error && (
           <p
-            role={error ? "alert" : "status"}
-            className={`max-w-[260px] text-[10px] leading-snug sm:text-right ${
-              error
-                ? "text-[#ffb097]"
-                : status === "ios-install-required"
-                  ? "text-[#cfeef5]"
-                  : "text-[#dcf99d]"
-            }`}
+            role="alert"
+            className="max-w-[240px] text-[10px] leading-snug text-[#ffb097] sm:text-right"
           >
-            {error ||
-              notice ||
-              "Add Krikbuzz Live to your Home Screen first to enable wicket notifications."}
+            {error}
           </p>
         )}
       </div>

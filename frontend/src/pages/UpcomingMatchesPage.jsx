@@ -85,9 +85,6 @@ export function UpcomingMatchesPage() {
               <h1 className="font-broadcast text-3xl sm:text-5xl font-extrabold uppercase text-white leading-none">
                 Upcoming Matches
               </h1>
-              <p className="text-xs sm:text-sm text-ink-secondary max-w-xl">
-                Confirmed upcoming fixtures only. TBC/TBD placeholders, unknown statuses, and past matches are strictly excluded.
-              </p>
             </div>
 
             <button

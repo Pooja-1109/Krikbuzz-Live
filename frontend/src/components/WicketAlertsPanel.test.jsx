@@ -209,25 +209,26 @@ describe("WicketAlertsPanel", () => {
     expect(screen.getByText(/does not support Web Push notifications/i)).toBeInTheDocument();
   });
 
-  it("renders compact scoreboard variant with Enable Alerts, Alerts Enabled, Permission Denied, and Unsupported states", async () => {
+  it("renders compact scoreboard variant with Alert Wicket, Alerts On, Blocked, and Unsupported states", async () => {
     const { notifMock } = installMockPushBrowser({ permission: "default" });
     const { unmount } = render(<WicketAlertsPanel variant="scoreboard" matchId="demo" />);
 
-    const enableBtn = await screen.findByRole("button", { name: "Enable wicket alerts" });
-    expect(enableBtn).toHaveTextContent("Enable Alerts");
+    const enableBtn = await screen.findByRole("button", { name: "Alert Wicket" });
+    expect(enableBtn).toHaveTextContent("Alert Wicket");
+    expect(screen.queryByText(/Alert Preview/i)).not.toBeInTheDocument();
 
     fireEvent.click(enableBtn);
     await waitFor(() => expect(notifMock.requestPermission).toHaveBeenCalledTimes(1));
     const enabledBtn = await screen.findByRole("button", { name: "Turn off wicket alerts" });
-    expect(enabledBtn).toHaveTextContent("Alerts Enabled");
+    expect(enabledBtn).toHaveTextContent("Alerts On");
 
     fireEvent.click(enabledBtn);
-    expect(await screen.findByRole("button", { name: "Enable wicket alerts" })).toHaveTextContent("Enable Alerts");
+    expect(await screen.findByRole("button", { name: "Alert Wicket" })).toHaveTextContent("Alert Wicket");
     unmount();
 
     installMockPushBrowser({ permission: "denied" });
     const { unmount: unmountDenied } = render(<WicketAlertsPanel variant="scoreboard" matchId="demo" />);
-    expect(await screen.findByText("Permission Denied")).toBeInTheDocument();
+    expect(await screen.findByText("Blocked")).toBeInTheDocument();
     unmountDenied();
 
     removePushApis();
