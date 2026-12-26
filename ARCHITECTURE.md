@@ -7,8 +7,9 @@ Krikbuzz Live is a full-stack, real-time cricket match centre built strictly wit
 > **Architecture Summary**
 > - **Two strictly separated match feeds:** Official real-world matches from **CricketData.org / CricAPI** (`/api/cricket/*`) and an always-live **20-over simulated India vs Australia demo match** (`/api/matches/demo`).
 > - **Sub-second live updates:** Native WebSocket hub (`ws`) with monotonic sequence numbers (`seq`), a 1,000-ball ring buffer, and PostgreSQL fallback replay.
-> - **Grounded AI:** Async commentary queue (`concurrency=2`, `4s` timeout), deterministic Fact Sheet verification for Ask the Match, and AI chat moderation with local blocklist fallback.
-> - **Swappable persistence & scaling:** Repository abstraction supports **Supabase PostgreSQL (Prisma 6)** and an **in-memory fallback** for tests; **Redis pub/sub** is optional for multi-instance WebSocket scaling.
+> - **Grounded AI & Voice Q&A:** Async commentary queue (`concurrency=2`, `4s` timeout), deterministic factual answers (`source: "calculated"` + `meta`) with LLM guardrails for Ask the Match, browser-native Voice input (`SpeechRecognition`), and AI chat moderation with local blocklist fallback.
+> - **Installable PWA & Wicket Alerts:** Vanilla JS Service Worker (`sw.js`) with strict `/api` bypass, allowlisted offline scorecard persistence, and VAPID Web Push (`web-push`) backed by `PushSubscription` in PostgreSQL.
+> - **Swappable persistence & optional scaling:** Repository abstraction supports **Supabase PostgreSQL (Prisma 6)** and an **in-memory fallback** for tests; **Redis pub/sub** (`ioredis`) is optional and unit-tested only (not live-tested against a deployed Redis instance).
 
 ---
 
@@ -18,15 +19,16 @@ Krikbuzz Live is a full-stack, real-time cricket match centre built strictly wit
 2. [Technology Stack](#2-technology-stack)
 3. [High-Level Architecture](#3-high-level-architecture)
 4. [Live Match Data Flow](#4-live-match-data-flow)
-5. [AI Architecture](#5-ai-architecture)
+5. [AI & Voice Architecture](#5-ai--voice-architecture)
 6. [Predictions and Leaderboard](#6-predictions-and-leaderboard)
 7. [Fan Chat and Moderation](#7-fan-chat-and-moderation)
 8. [Real Cricket Data Integration](#8-real-cricket-data-integration)
-9. [Database Architecture](#9-database-architecture)
-10. [WebSocket Replay and Reconnection](#10-websocket-replay-and-reconnection)
-11. [Optional Redis Scaling](#11-optional-redis-scaling)
-12. [Scaling to 100,000 Concurrent Fans](#12-scaling-to-100000-concurrent-fans)
-13. [Project Folder Structure](#13-project-folder-structure)
+9. [PWA, Offline Scorecard & Web Push Architecture](#9-pwa-offline-scorecard--web-push-architecture)
+10. [Database Architecture](#10-database-architecture)
+11. [WebSocket Replay and Reconnection](#11-websocket-replay-and-reconnection)
+12. [Optional Redis Scaling](#12-optional-redis-scaling)
+13. [Scaling to 100,000 Concurrent Fans](#13-scaling-to-100000-concurrent-fans)
+14. [Project Folder Structure](#14-project-folder-structure)
 
 ---
 
@@ -59,8 +61,11 @@ Krikbuzz Live addresses these challenges by combining:
 | AI / LLM | Configurable adapter (`gemini`, `groq`, `openrouter`, `none`) | Commentary, Ask the Match, Innings Summaries, Chat Moderation |
 | Official Match Data | CricketData.org / CricAPI | Sole external provider for real live, upcoming, completed, and scorecard data |
 | Cricket News | GNews API | Cached cricket news feed (free tier: 12-hour delay, 100 req/day) |
-| Optional Scaling | Redis pub/sub (`ioredis`) | Cross-instance WebSocket event sharing when `REDIS_URL` is set |
-| Testing | Vitest 5, fast-check, Supertest, Testing Library | Unit, property-based, API, WebSocket load, and UI tests |
+| PWA & Offline | Web App Manifest, Service Worker (`sw.js`), `localStorage` | Standalone installability, app-shell caching, allowlisted offline scorecard |
+| Push Notifications | `web-push` (VAPID) + browser Push API | Real wicket alerts stored in `PushSubscription` (no ordinary-ball spam) |
+| Voice Input | Browser-native `SpeechRecognition` / `webkitSpeechRecognition` | Editable spoken questions for Ask the Match with text fallback |
+| Optional Scaling | Redis pub/sub (`ioredis`) | Cross-instance WebSocket event sharing when `REDIS_URL` is set (unit-tested only) |
+| Testing | Vitest 5, fast-check, Supertest, Testing Library | Unit, property-based, API, WebSocket load, PWA, push, voice, and UI tests |
 
 ---
 
@@ -76,22 +81,24 @@ flowchart TB
   classDef external fill:#3b0764,stroke:#c084fc,stroke-width:2px,color:#f8fafc
   classDef optional fill:#334155,stroke:#94a3b8,stroke-width:2px,stroke-dasharray: 5 5,color:#e2e8f0
 
-  subgraph FE["Frontend — frontend/src"]
-    UI["React 19 + Vite 6 + Tailwind 4<br/>React Router 7"]:::frontend
+  subgraph FE["Frontend — frontend/src & public"]
+    UI["React 19 + Vite 6 + Tailwind 4<br/>React Router 7 + Voice Input"]:::frontend
     REST_C["services/api.js<br/>(Bearer JWT)"]:::frontend
     WS_C["services/liveSocket.js<br/>(Auto-reconnect + replay)"]:::frontend
+    SW["Service Worker (public/sw.js)<br/>+ offlineScorecard.js"]:::frontend
     UI --> REST_C
     UI --> WS_C
+    UI --> SW
   end
 
   subgraph BE["Backend — Node.js + Express 5"]
-    ROUTES["Routes & Controllers<br/>(/health /auth /matches /cricket /news)"]:::backend
-    SERVICES["Application Services<br/>(simulator, predictions, chat, ask,<br/>commentary, summary, cricketData, news)"]:::backend
+    ROUTES["Routes & Controllers<br/>(/health /auth /matches /cricket /news /push)"]:::backend
+    SERVICES["Application Services<br/>(simulator, predictions, chat, ask, push,<br/>commentary, summary, cricketData, news)"]:::backend
     DOMAIN["Pure Domain Logic<br/>(scoring, replay, factSheet,<br/>grounding, moderation, normalizer)"]:::backend
     BUS["Event Bus<br/>(events/bus.js)"]:::backend
-    REDIS["Optional Redis Pub/Sub<br/>(events/redisBus.js)"]:::optional
+    REDIS["Optional Redis Pub/Sub<br/>(events/redisBus.js — unit-tested only)"]:::optional
     HUB["Native WebSocket Hub<br/>(socket/hub.js — ws)"]:::backend
-    REPO["Repository Abstraction<br/>(repositories/index.js)"]:::backend
+    REPO["Repository Abstraction<br/>(repositories/index.js — 7 repos)"]:::backend
 
     ROUTES --> SERVICES
     SERVICES --> DOMAIN
@@ -110,6 +117,7 @@ flowchart TB
     CD["CricketData.org / CricAPI<br/>(Official Matches)"]:::external
     LLM["AI Provider Adapter<br/>(Gemini / Groq / OpenRouter)"]:::external
     GN["GNews API<br/>(Cricket News)"]:::external
+    WP["Browser Push Services<br/>(VAPID Web Push)"]:::external
   end
 
   REST_C -->|"REST JSON (/api)"| ROUTES
@@ -119,6 +127,8 @@ flowchart TB
   SERVICES --> CD
   SERVICES --> LLM
   SERVICES --> GN
+  SERVICES --> WP
+  WP -.->|"push event"| SW
 ```
 
 ---
@@ -149,13 +159,15 @@ flowchart LR
 
 **Key guarantees:**
 - One delivery receives one strictly increasing `seq` per match (`@@unique([matchId, seq])`).
-- The simulator commits in-memory scoreboard state **only after** `repos.deliveries.create()` succeeds.
+- The simulator commits in-memory scoreboard state **only after** `repos.deliveries.create()` succeeds via an atomic batch Prisma `$transaction([...])`.
+- If a unique-constraint conflict (`409` / `P2002`) occurs (for example, another process advanced the match), `simulator.js` automatically resyncs via `boot()` and publishes a fresh `snapshot` instead of looping on a stale `seq`.
+- `matchController.js` folds authoritative database deliveries when the DB `lastSeq`/`cycle` is ahead of in-memory simulator state.
 - `socket/hub.js` serializes each outbound event **once** per broadcast and terminates slow clients whose `bufferedAmount` exceeds `1 MB`.
 - If a client disconnects and reconnects, it sends `?since=<lastSeq>` to recover missed balls in ascending `seq` order.
 
 ---
 
-## 5. AI Architecture
+## 5. AI & Voice Architecture
 
 AI features use a single provider adapter (`backend/src/services/llm/provider.js`) supporting `gemini`, `groq`, `openrouter`, or `none`. All AI pathways are strictly **non-blocking** or **fact-grounded** so an unavailable or rate-limited LLM never breaks scoring or invents cricket statistics.
 
@@ -190,7 +202,11 @@ flowchart LR
 
 ### 5B. Ask the Match (Grounded Q&A)
 
-Every answer is checked against a deterministic Fact Sheet computed directly from stored match deliveries (covering scores, run rates, top scorer, current bowler, and `previous_over`). If an LLM response contains any number missing from the Fact Sheet, it is rejected and replaced with a safe grounded template.
+Ask the Match computes a fresh Fact Sheet directly from stored match deliveries (covering `score`, `wickets`, `overs`, `run_rate`, `required_run_rate`, `target`, `current_batters`, `current_bowler`, `top_scorer`, `top_wicket_taker`, `boundaries`, `extras`, `partnerships`, `last_wicket`, `fall_of_wickets`, `previous_over`, `per_over`, `status`, and `player`).
+
+- **Factual intents** return deterministic calculated answers (`source: "calculated"`) with a live `meta` snapshot (`{ matchId, cycle, innings, overs, score, lastSeq, asOf }`) so numbers stay consistent with the scoreboard and never hallucinate.
+- **Open-ended `factors` questions** call the configured LLM adapter behind strict number-grounding verification (`domain/grounding.js`). Any response introducing a number missing from the Fact Sheet is rejected and replaced with a safe grounded fallback.
+- **Unsupported questions** return an honest refusal (`source: "unavailable"`) rather than guessing.
 
 ```mermaid
 flowchart LR
@@ -202,17 +218,38 @@ flowchart LR
   Q["Fan Question<br/>(POST /ask, <=300 chars)"]:::frontend
   FS["Fact Sheet Builder<br/>(domain/factSheet.js)"]:::backend
   DB[("Stored Match<br/>Deliveries")]:::database
-  LLM["LLM Adapter<br/>(Prompt-guarded)"]:::external
+  DET["Deterministic Intent Answer<br/>(source: calculated + meta)"]:::backend
+  LLM["LLM Adapter<br/>(Open-ended factors only)"]:::external
   GRD["Number Grounding Check<br/>(domain/grounding.js)"]:::backend
-  SAFE["Safe Template<br/>or Honest Refusal"]:::backend
-  ANS["Grounded Answer<br/>(source badge)"]:::frontend
+  SAFE["Safe Fallback<br/>or Honest Refusal"]:::backend
+  ANS["Grounded Answer<br/>(source badge + snapshot)"]:::frontend
 
   Q --> FS
   DB --> FS
-  FS --> LLM
-  LLM --> GRD
+  FS -->|"Factual intent"| DET --> ANS
+  FS -->|"Open-ended factors"| LLM --> GRD
   GRD -->|"Verified"| ANS
   GRD -->|"Invented # / Error"| SAFE --> ANS
+```
+
+### 5C. Voice Ask the Match Flow
+
+Voice input (`frontend/src/hooks/useVoiceInput.js`) layers directly on top of the existing `AskMatchPanel.jsx` and **never** creates a separate AI backend or auto-submits unreviewed speech.
+
+```mermaid
+flowchart LR
+  classDef frontend fill:#1e3a8a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+  classDef backend fill:#1e293b,stroke:#818cf8,stroke-width:2px,color:#f8fafc
+
+  MIC["User Taps Mic<br/>(AskMatchPanel.jsx)"]:::frontend
+  SR["Browser SpeechRecognition<br/>(or webkitSpeechRecognition)"]:::frontend
+  EDIT["Editable Input Review<br/>(No auto-submit)"]:::frontend
+  TEXT["Text Fallback<br/>(If denied / unsupported)"]:::frontend
+  API["POST /api/matches/:id/ask<br/>or /api/cricket/matches/:id/ask"]:::backend
+  OUT["Grounded Answer +<br/>Live Snapshot Footer"]:::frontend
+
+  MIC --> SR --> EDIT --> API --> OUT
+  SR -.->|"Denied / Unsupported"| TEXT --> API
 ```
 
 > **Innings Summaries (`summaryService.js`):** On each `innings_end` event, the backend asynchronously generates exactly `3` factual highlights (`source: "llm"` or `"template"`), stores them in `InningsSummary`, broadcasts `innings_summary`, and serves `GET /api/matches/:id/summaries`.
@@ -311,7 +348,71 @@ flowchart LR
 
 ---
 
-## 9. Database Architecture
+## 9. PWA, Offline Scorecard & Web Push Architecture
+
+### 9A. PWA Service Worker & Offline Scorecard
+
+The frontend ships an installable PWA configuration (`frontend/public/manifest.webmanifest` with `192x192`, `512x512`, and `maskable 512x512` PNG icons) and a zero-dependency Service Worker (`frontend/public/sw.js`). On Vercel, `frontend/vercel.json` serves `sw.js` with `no-cache, no-store, must-revalidate` and `manifest.webmanifest` with `application/manifest+json`.
+
+```mermaid
+flowchart LR
+  classDef frontend fill:#1e3a8a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+  classDef backend fill:#1e293b,stroke:#818cf8,stroke-width:2px,color:#f8fafc
+  classDef database fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc
+
+  APP["React App<br/>(useMatchFeed / RealMatchCentre)"]:::frontend
+  SW["Service Worker<br/>(public/sw.js — v3)"]:::frontend
+  CACHE[("Cache Storage<br/>Shell + Static Assets")]:::database
+  LS[("localStorage<br/>offlineScorecard.js Allowlist")]:::database
+  API["Backend API & WS<br/>(/api/* & /ws)"]:::backend
+
+  APP -->|"Static assets & navigation"| SW
+  SW --> CACHE
+  APP -.->|"BYPASSED by SW"| API
+  APP -->|"Save public scorecard only"| LS
+  LS -.->|"Offline fallback + timestamp<br/>(Never marked LIVE)"| APP
+```
+
+**Security & correctness rules:**
+- `sw.js` strictly bypasses `/api/*`, `/ws`, non-`GET` requests, and any request containing an `Authorization` header.
+- `offlineScorecard.js` filters every saved record through an explicit field allowlist (no passwords, JWTs, emails, user IDs, predictions, or chat messages) and never displays cached data with a fresh `LIVE` badge.
+- `usePwaInstall.js` captures `beforeinstallprompt` at module load time (`main.jsx`) so Android Chrome/Edge triggers the native install prompt directly, while iOS Safari displays `Share -> Add to Home Screen -> Add`.
+
+### 9B. Web Push Subscription & Wicket Notification Flow
+
+Real-time wicket alerts reuse the existing `PushSubscription` database table and `EventBus` via `backend/src/services/pushService.js` (`web-push` with VAPID keys). No ordinary balls or simulated fake alerts are sent.
+
+```mermaid
+flowchart LR
+  classDef frontend fill:#1e3a8a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+  classDef backend fill:#1e293b,stroke:#818cf8,stroke-width:2px,color:#f8fafc
+  classDef database fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc
+  classDef external fill:#3b0764,stroke:#c084fc,stroke-width:2px,color:#f8fafc
+
+  BTN["User Clicks Alert Wicket<br/>(ScoreboardHeader / RealMatchCentre)"]:::frontend
+  KEY["GET /api/push/public-key"]:::backend
+  PERM["Notification Permission +<br/>PushManager.subscribe()"]:::frontend
+  SUB["POST /api/push/subscribe"]:::backend
+  DB[("PushSubscription<br/>(PostgreSQL / Memory)")]:::database
+  EVT["Wicket Event on EventBus<br/>(ball.wicket or real delta)"]:::backend
+  PUSH["pushService.js<br/>(Dedupe Set + 404/410 cleanup)"]:::backend
+  WP["Browser Push Service<br/>(VAPID-signed)"]:::external
+  SW["Service Worker push event -><br/>showNotification + click nav"]:::frontend
+
+  BTN --> KEY --> PERM --> SUB --> DB
+  EVT --> PUSH
+  DB --> PUSH
+  PUSH --> WP --> SW
+```
+
+- **UI states:** Inside the Live Demo scoreboard header (`ScoreboardHeader.jsx`), a compact `WicketAlertsPanel` (`variant="scoreboard"`) toggles between `Alert Wicket` and `Alerts On` (plus blocked/unsupported states). `RealMatchCentrePage.jsx` renders the full wicket alerts card.
+- **iOS check:** `useWicketAlerts.js` detects iOS browsers not running in standalone Home Screen mode and guides users accordingly (iOS 16.4+ requires Home Screen installation for Web Push).
+- **Hygiene:** Bounded in-memory deduplication (`MAX_SENT_KEYS = 500`) prevents duplicate notifications, and `404` / `410` push responses automatically remove expired subscriptions from storage.
+- **Verification note:** Automated unit and component tests cover `pushService`, `/api/push/*`, and `useWicketAlerts`. Physical Android/iPhone device push delivery depends on valid `VAPID_*` keys configured on the deployment host (Render) and has not been physically executed inside this automated environment.
+
+---
+
+## 10. Database Architecture
 
 Schema defined in `backend/prisma/schema.prisma` (Supabase PostgreSQL, Prisma `6.19.3`). All relations currently use scalar foreign key IDs with explicit indexes and composite unique constraints for fast replay and safe concurrency.
 
@@ -391,15 +492,16 @@ erDiagram
   }
 ```
 
-> **Schema note:** `PushSubscription` exists in `schema.prisma` as a forward-looking table for future push notifications; web push delivery is not currently implemented.
+> **Active schema note:** All 7 tables above are actively used by the application, including `PushSubscription`, which stores Web Push endpoints and encryption keys for real-time wicket alerts via `backend/src/services/pushService.js`.
 
 <details>
 <summary><strong>Repository Abstraction Details (Prisma vs In-Memory)</strong></summary>
 
-Both `backend/src/repositories/prisma/` and `backend/src/repositories/memory/` implement the exact same 6 repositories (`users`, `matches`, `deliveries`, `predictions`, `chat`, `summaries`) exported from `backend/src/repositories/index.js`:
+Both `backend/src/repositories/prisma/` and `backend/src/repositories/memory/` implement the exact same 7 repositories (`users`, `matches`, `deliveries`, `predictions`, `chat`, `summaries`, `pushSubscriptions`) exported from `backend/src/repositories/index.js`:
 
-- `deliveryRepo.js` — atomic creation + `Match.lastSeq` bump, `listByCycle`, `listSince`, `updateCommentary`, `getMaxSeq`.
+- `deliveryRepo.js` — atomic batch `$transaction([...])` creation + `Match.lastSeq` bump, `listByCycle`, `listSince`, `updateCommentary`, `getMaxSeq`.
 - `predictionRepo.js` — unique constraint enforcement, `scoreOver` idempotent update, `listAllScoredByMatch`, `listUnscoredOvers`.
+- `pushSubscriptionRepo.js` — upsert/remove Web Push subscriptions by unique `endpoint` and list by `matchId`.
 - `userRepo.js`, `matchRepo.js`, `chatRepo.js`, `summaryRepo.js`.
 
 When `DATABASE_URL` is set, `server.js` selects Prisma repositories; in automated tests (or local dev without `DATABASE_URL`), it cleanly injects in-memory repositories.
@@ -408,7 +510,7 @@ When `DATABASE_URL` is set, `server.js` selects Prisma repositories; in automate
 
 ---
 
-## 10. WebSocket Replay and Reconnection
+## 11. WebSocket Replay and Reconnection
 
 To guarantee a fan who loses mobile signal never misses a ball or receives duplicates, the WebSocket hub (`backend/src/socket/hub.js`) registers reconnecting sockets in **`replaying` mode before reading historical data**. Any live deliveries arriving mid-replay are queued into `client.pending`, merged, deduplicated by `seq`, sorted ascending, and drained before switching back to `live`.
 
@@ -442,7 +544,7 @@ sequenceDiagram
 
 ---
 
-## 11. Optional Redis Scaling
+## 12. Optional Redis Scaling
 
 When `REDIS_URL` is provided, `backend/src/events/redisBus.js` wraps the local event bus with `ioredis` pub/sub on channel `krikbuzz:match_events`:
 
@@ -456,7 +558,7 @@ When `REDIS_URL` is provided, `backend/src/events/redisBus.js` wraps the local e
 
 ---
 
-## 12. Scaling to 100,000 Concurrent Fans
+## 13. Scaling to 100,000 Concurrent Fans
 
 At 100,000 concurrent fans, these bottlenecks appear first:
 
@@ -472,7 +574,7 @@ At 100,000 concurrent fans, these bottlenecks appear first:
 
 ---
 
-## 13. Project Folder Structure
+## 14. Project Folder Structure
 
 ```text
 Krikbuzz-Live/
@@ -484,7 +586,7 @@ Krikbuzz-Live/
 │   │   └── seedDemoFans.js           # Idempotent 12-fan demo leaderboard seed
 │   ├── src/
 │   │   ├── config/env.js             # Zod environment validation
-│   │   ├── controllers/              # Route handlers (auth, match, cricket, news, chat, ask, prediction)
+│   │   ├── controllers/              # 9 handlers (auth, health, match, cricket, news, chat, ask, prediction, push)
 │   │   ├── db/prisma.js              # Prisma client singleton
 │   │   ├── domain/                   # Pure deterministic logic (13 modules)
 │   │   │   ├── buckets.js
@@ -502,13 +604,13 @@ Krikbuzz-Live/
 │   │   │   └── scoring.js
 │   │   ├── events/
 │   │   │   ├── bus.js                # Single-instance event bus
-│   │   │   └── redisBus.js           # Optional ioredis pub/sub wrapper
+│   │   │   └── redisBus.js           # Optional ioredis pub/sub wrapper (unit-tested only)
 │   │   ├── middleware/               # Auth, role checks, validation, error handler, logger
 │   │   ├── repositories/
 │   │   │   ├── index.js
-│   │   │   ├── memory/               # 6 in-memory repositories + index
-│   │   │   └── prisma/               # 6 Prisma repositories + index
-│   │   ├── routes/                   # Express 5 route definitions
+│   │   │   ├── memory/               # 7 in-memory repositories + index
+│   │   │   └── prisma/               # 7 Prisma repositories + index
+│   │   ├── routes/                   # 6 mounted Express 5 routers + index
 │   │   ├── services/
 │   │   │   ├── cricketData/          # CricAPI client + cached service + circuit breaker
 │   │   │   ├── llm/                  # provider.js (gemini, groq, openrouter, none)
@@ -518,6 +620,7 @@ Krikbuzz-Live/
 │   │   │   ├── chatService.js
 │   │   │   ├── commentaryService.js
 │   │   │   ├── predictionService.js
+│   │   │   ├── pushService.js        # VAPID Web Push wicket alert dispatcher
 │   │   │   ├── realMatchAiService.js
 │   │   │   ├── simulator.js
 │   │   │   └── summaryService.js
@@ -525,20 +628,25 @@ Krikbuzz-Live/
 │   │   ├── utils/                    # appError.js, serializeBall.js
 │   │   ├── app.js                    # Dependency-injected createApp() factory
 │   │   └── server.js                 # Server startup, simulator boot & graceful shutdown
-│   └── tests/                        # 26 Vitest test files (unit, property, load)
+│   └── tests/                        # 28 Vitest test files (unit, property, load, push)
 ├── frontend/
-│   └── src/
-│       ├── assets/images/            # Optimized local stadium .webp photos
-│       ├── components/
-│       │   ├── match/                # ScoreboardHeader, Scorecard, Commentary, Predictions, Leaderboard, Chat, Ask
-│       │   └── ...                   # Navbar, Footer, MobileBottomNav, match cards, SafeImage
-│       ├── context/                  # AuthContext, LanguageContext
-│       ├── domain/                   # feedReducer, matchInsights
-│       ├── hooks/                    # useMatchFeed, useRealCricketData
-│       ├── layouts/MainLayout.jsx
-│       ├── pages/                    # Home, Live, Upcoming, Results, News, Demo, RealMatchCentre, Auth, etc.
-│       ├── services/                 # api.js, liveSocket.js
-│       └── styles/index.css          # Tailwind CSS v4 theme tokens
+│   ├── public/
+│   │   ├── icons/                    # PNG (192, 512, maskable, apple-touch) + favicon.svg
+│   │   ├── manifest.webmanifest      # Standalone PWA manifest
+│   │   └── sw.js                     # Service Worker (shell/assets cache + push handler)
+│   ├── src/
+│   │   ├── assets/images/            # Optimized local stadium .webp photos
+│   │   ├── components/
+│   │   │   ├── match/                # ScoreboardHeader, Scorecard, Commentary, Predictions, Leaderboard, Chat, Ask (+ Voice)
+│   │   │   └── ...                   # Navbar, Footer, MobileBottomNav, InstallAppButton, OfflineBanner, OfflineScorecardNotice, WicketAlertsPanel
+│   │   ├── context/                  # AuthContext, LanguageContext
+│   │   ├── domain/                   # feedReducer, matchInsights
+│   │   ├── hooks/                    # useMatchFeed, useRealCricketData, useBackendHealth, useNetworkStatus, usePwaInstall, useVoiceInput, useWicketAlerts
+│   │   ├── layouts/MainLayout.jsx
+│   │   ├── pages/                    # Home, Live, Upcoming, Results, News, Demo, RealMatchCentre, Auth, etc.
+│   │   ├── services/                 # api.js, liveSocket.js, offlineScorecard.js, registerSw.js, previewMatches.js
+│   │   └── styles/index.css          # Tailwind CSS v4 theme tokens
+│   └── vercel.json                   # Headers for sw.js & manifest.webmanifest + SPA rewrite
 ├── screenshots/                      # Verified app screenshots
 ├── .env.example                      # Blank environment variable template
 ├── .gitignore
